@@ -3,7 +3,7 @@ const capacity=4*1024*1024;
 
 export async function firmware() {
   return Promise.all(images.map(async ([name,address,hash])=>{
-    const response=await fetch('./'+name,{cache:'no-store',credentials:'omit',redirect:'error'});
+    const response=await fetch('./'+name+'?v='+hash.slice(0,12),{cache:'no-store',credentials:'omit',redirect:'error'});
     if(!response.ok)throw Error('下载失败，请检查网络后重试。');
     const data=new Uint8Array(await response.arrayBuffer());
     if(await digest(data)!==hash)throw Error('固件校验不符，已停止。请刷新页面。');

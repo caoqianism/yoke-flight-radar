@@ -33,6 +33,7 @@ function page(index){
 }
 function unlock() {
   document.querySelectorAll('button,input,select').forEach(el=>el.disabled=false);
+  $('smooth').disabled=circle||!$('map').checked;
   $('radius').disabled=!$('alert').checked;
   buttons();
   $('backup').disabled=!$('model').checked||!supported;
@@ -205,7 +206,7 @@ function confirmation(backup,hash,port){
 $('backup').onclick=()=>run(async()=>{
   if(!$('model').checked)return;
   const port=await choose();
-  say('正在下载并校验 RC2 固件…','Downloading and verifying RC2 images…');
+  say('正在下载并校验 RC3 固件…','Downloading and verifying RC3 images…');
   const [files,{createLoader}]=await Promise.all([firmware(),import('./rom.js')]);
   const loader=createLoader(port);
   let writing=false;
@@ -226,7 +227,7 @@ $('backup').onclick=()=>run(async()=>{
   }
   say('固件读回一致，正在检查启动…','Firmware verified. Checking startup…');
   if(!await reboot(port))return say('固件已核对。请重新插拔，再读取状态。','Firmware verified. Reconnect USB and check status.',true);
-  page(1);say('RC2 已启动。','RC2 started.');
+  page(1);say('RC3 已启动。','RC3 started.');
 });
 window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue=true}});
 window.addEventListener('pagehide',()=>{$('pwd').value=''});

@@ -10,7 +10,7 @@ static void seal(uint8_t *packet, size_t n) {
 }
 
 int main(void) {
-    uint8_t raw[MAP_BYTES] = {0}, pixels[MAP_BYTES];
+    uint8_t raw[MAP_BYTES] = {0}, pixels[VIEW_BYTES];
     uint8_t bytes[VIEW_MAX] = "YK02";
     raw[133] = 0x7f;
     bytes[12] = 45;

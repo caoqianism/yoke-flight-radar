@@ -18,6 +18,7 @@ typedef struct {
     bool circle, hide_trail, saved_wifi, relay_origin;
     double origin_lat, origin_lon;
     const uint8_t *map;
+    const uint8_t *labels;
 } config_t;
 
 typedef struct {
@@ -28,7 +29,17 @@ typedef struct {
     int trail_n;
 } aircraft_t;
 
+#define MAX_EDGES 24
 typedef struct {
+    char key[13], cs[9];
+    int due_ms, age_ms;
+    uint8_t x, y;
+    bool inbound;
+} crossing_t;
+
+typedef struct {
+    crossing_t edges[MAX_EDGES];
+    int n_edges;
     aircraft_t planes[MAX_AIRCRAFT];
     bool relative;
     int count;
@@ -51,6 +62,7 @@ typedef struct {
     snapshot_t sky;
     mode_t_radar mode;
     int focus, eta_seconds;
+    uint32_t edge_mask;
     bool overhead;
 } frame_t;
 
@@ -58,6 +70,7 @@ bool config_parse(const char *json, config_t *cfg);
 bool parse_feed(const char *json, const config_t *cfg, snapshot_t *out);
 void remember_trails(snapshot_t *next, const snapshot_t *prev);
 void make_demo(snapshot_t *sky, int64_t ms, int range);
+void demo_edges(snapshot_t *sky, int range, bool circle);
 void prepare_frame(frame_t *f, int64_t now, int alert_km);
 void display_frame(const frame_t *frame, const config_t *cfg, int64_t ms);
 void display_init(int brightness);

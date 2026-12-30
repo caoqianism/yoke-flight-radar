@@ -1,6 +1,6 @@
 # Yoke c3mini 刷写指南
 
-RC2 候选版适配 ESP32-C3、4 MB Flash 布局、ST7789 横屏 320 × 240、原生 USB Serial/JTAG。其他同名板型请先核对。下载 ZIP 后先解压，以下命令均在解压目录运行。
+RC3 候选版适配 ESP32-C3、4 MB Flash 布局、ST7789 横屏 320 × 240、原生 USB Serial/JTAG。其他同名板型请先核对。下载 ZIP 后先解压，以下命令均在解压目录运行。
 
 | SCLK | MOSI | CS | DC | RST | BL |
 | --- | --- | --- | --- | --- | --- |
@@ -37,12 +37,14 @@ python -m esptool --chip esp32c3 --port PORT write_flash 0x0 backup-private.bin
 ```
 
 
-## 从 RC1 更新
+## 从 RC1 或 RC2 更新
 
-核对板型并完成上述完整备份后，如果设备已运行本仓库的 RC1、当前应用确实从 0x10000 启动，且应用分区足以容纳新版，可以只写应用镜像。其他分区布局请先核实，不要直接套用偏移。
+核对板型并完成上述完整备份后，如果设备已运行本仓库的 RC1 或 RC2、当前应用确实从 0x10000 启动，且应用分区足以容纳新版，可以只写应用镜像。其他分区布局请先核实，不要直接套用偏移。
 
 ```sh
 python -m esptool --chip esp32c3 --port PORT write_flash 0x10000 yoke_flight_radar.bin
 ```
 
 重启后先确认网络与航班数据，再通过 `tools/map.html` 写入地图。更新地图无需再次运行 esptool。
+
+平滑地名需要 RC3。现有 RC2 地图可继续使用。降级前请先关闭平滑地名并写入兼容地图。

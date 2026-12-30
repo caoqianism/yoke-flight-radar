@@ -19,6 +19,22 @@ static uint32_t checksum(const uint8_t *data, size_t len) {
 
 // YK02, center in microdegrees, range, flags, alert radius, reserved,
 // zlib stream of row-major two-bit pixels, then CRC32 of all preceding bytes.
+// Extended square maps append a count and bounded x/y/w/h tiles. Each byte
+// holds a 4-bit navy halo in the high nibble and 4-bit ink coverage below.
+static bool labels_valid(const uint8_t *p) {
+    const uint8_t *end = p + LABEL_BYTES;
+    int count = *p++;
+    if (count == 0 || count > 12) return false;
+    while (count--) {
+        if (end - p < 4) return false;
+        int x = p[0], y = p[1], w = p[2], h = p[3];
+        p += 4;
+        if (w < 1 || h < 1 || x + w > 224 || y + h > 224 || end - p < w * h) return false;
+        p += w * h;
+    }
+    return true;
+}
+
 bool view_decode(config_t *cfg, const uint8_t *data, size_t len, uint8_t *pixels) {
     if (len < 20 || len > VIEW_MAX || memcmp(data, "YK02", 4)) return false;
     int32_t lat, lon;
@@ -28,27 +44,32 @@ bool view_decode(config_t *cfg, const uint8_t *data, size_t len, uint8_t *pixels
     memcpy(&sum, data + len - 4, 4);
     if (sum != checksum(data, len - 4) || lat < -90000000 || lat > 90000000 || lon < -180000000 ||
         lon > 180000000 || data[12] < 10 || data[12] > 150 || data[13] > 7 || data[14] > 30 ||
-        data[15] != 0)
+        data[15] > 1)
         return false;
     bool has_map = data[13] & 4;
+    bool labels = data[15] == 1;
+    if (labels && (!has_map || (data[13] & 1))) return false;
+    const size_t expected_size = labels ? VIEW_BYTES : MAP_BYTES;
     if (has_map) {
         size_t n = len - 20;
 #ifdef ESP_PLATFORM
         tinfl_decompressor *d = calloc(1, sizeof(*d));
         if (!d) return false;
         tinfl_init(d);
-        size_t out = MAP_BYTES;
+        size_t out = expected_size;
         tinfl_status status =
             tinfl_decompress(d, data + 16, &n, pixels, pixels, &out,
                              TINFL_FLAG_PARSE_ZLIB_HEADER | TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF);
         free(d);
-        if (status != TINFL_STATUS_DONE || out != MAP_BYTES || n != len - 20) return false;
+        if (status != TINFL_STATUS_DONE || out != expected_size || n != len - 20) return false;
 #else
-        uLongf out = MAP_BYTES;
-        if (uncompress(pixels, &out, data + 16, n) != Z_OK || out != MAP_BYTES) return false;
+        uLongf out = expected_size;
+        if (uncompress(pixels, &out, data + 16, n) != Z_OK || out != expected_size) return false;
 #endif
     } else if (len != 20)
         return false;
+    if (labels && !labels_valid(pixels + MAP_BYTES)) return false;
+    cfg->labels = labels ? pixels + MAP_BYTES : NULL;
     cfg->lat = lat / 1e6;
     cfg->lon = lon / 1e6;
     cfg->range_km = data[12];
@@ -60,7 +81,7 @@ bool view_decode(config_t *cfg, const uint8_t *data, size_t len, uint8_t *pixels
 }
 
 #ifdef ESP_PLATFORM
-static uint8_t pixels[MAP_BYTES], packet[VIEW_MAX];
+static uint8_t pixels[VIEW_BYTES], packet[VIEW_MAX];
 static size_t used, expected;
 uint32_t view_load(nvs_handle_t store, config_t *cfg) {
     size_t len = sizeof(packet);
@@ -99,7 +120,7 @@ bool view_receive(nvs_handle_t store, const char *cmd, char *reply, size_t size)
         }
     } else if (expected && used == expected && !strcmp(cmd, "COMMIT")) {
         expected = 0;
-        uint8_t *tmp = malloc(MAP_BYTES);
+        uint8_t *tmp = malloc(VIEW_BYTES);
         if (!tmp) {
             snprintf(reply, size, "ERR memory");
             return false;

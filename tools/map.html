@@ -8,7 +8,7 @@ input[type=number],input[type=file]{height:auto;width:100%;max-width:100%;backgr
 @media(min-width:751px){figure{position:sticky;top:22px}}@media(max-width:750px){canvas{width:100%;max-height:none}figure{position:static}}
 </style>
 <main>
-<header><b>✈ YOKE / FLIGHT RADAR</b><em>RC2 · 本地制图</em></header>
+<header><b>✈ YOKE / FLIGHT RADAR</b><em>RC3 · 本地制图</em></header>
 <h1>选择观测空域</h1>
 <p>先用 setup.py 接入航班数据，或直接在演示模式下试用地图。写入后 Yoke 会重启。</p>
 <article>
@@ -24,6 +24,8 @@ input[type=number],input[type=file]{height:auto;width:100%;max-width:100%;backgr
 <h3>中心到最外刻度</h3><nav id="range"><button>25 km</button><button>45 km</button><button>90 km</button><button>120 km</button></nav>
 <aside><label><input type="checkbox" id="map" checked>底图</label><label><input type="checkbox" id="roads" checked>主干道</label><label><input type="checkbox" id="trail" checked>尾迹</label><label><input type="checkbox" id="alert" checked>过顶提醒</label>
 <select id="radius" aria-label="过顶范围"><option>3 km</option><option selected>5 km</option><option>8 km</option></select></aside>
+<label class="check"><input type="checkbox" id="smooth" checked>平滑地名（方屏，RC3）</label>
+<p>薄荷绿箭头朝内，橙色箭头朝外，预告未来两分钟的进出。旧版 RC2 请关闭平滑地名。</p>
 <details><summary>叠加本地 GeoJSON · 可选</summary>
 <p>选择 WGS84 区县边界、河流或地名文件。可同时选多个文件，所有数据只在电脑上处理。</p>
 <input type="file" id="geo" accept=".json,.geojson" multiple><p id="loaded"></p><button id="clear">移除本地图层</button></details>

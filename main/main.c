@@ -296,6 +296,9 @@ void app_main(void) {
         ESP_ERROR_CHECK(xTaskCreate(network_task, "feed", 12288, NULL, 3, NULL) == pdPASS
                             ? ESP_OK
                             : ESP_ERR_NO_MEM);
+    // Prioritize display deadlines above feed parsing and TLS, below Wi-Fi.
+    vTaskPrioritySet(NULL, 4);
+    TickType_t wake = xTaskGetTickCount();
     int frames = 0;
     int64_t last = millis();
     for (;;) {
@@ -304,18 +307,28 @@ void app_main(void) {
         frame = state;
         xSemaphoreGive(lock);
         if (demo) make_demo(&frame.sky, start, cfg.range_km);
+        if (demo) demo_edges(&frame.sky, cfg.range_km, cfg.circle);
         prepare_frame(&frame, start, cfg.alert_km);
         int req = command();
         if (req == 1) {
-            char line[240];
+            char line[256];
+            int entering = 0, leaving = 0;
+            for (int j = 0; j < frame.sky.n_edges; j++) {
+                if (frame.edge_mask & (1u << j)) {
+                    if (frame.sky.edges[j].inbound)
+                        ++entering;
+                    else
+                        ++leaving;
+                }
+            }
             const aircraft_t *a = frame.focus >= 0 ? &frame.sky.planes[frame.focus] : NULL;
-            int size =
-                snprintf(line, sizeof line,
-                         "\nFLT 1 up=%lld mode=%d local=%lld source=%lld count=%d "
-                         "focus=%s route=%s trail=%d fps=%d gets=%d http=%d heap=%lu\n",
-                         start / 1000, frame.mode, (long long)time(NULL), (long long)frame.sky.epoch,
-                         frame.sky.count, a ? a->callsign : "-", a ? a->route : "-", a ? a->trail_n : 0,
-                         fps, fetches, diagnostic, (unsigned long)esp_get_free_heap_size());
+            int size = snprintf(
+                line, sizeof line,
+                "\nFLT 1 up=%lld mode=%d local=%lld source=%lld count=%d "
+                "focus=%s route=%s trail=%d fps=%d gets=%d http=%d heap=%lu in=%d out=%d\n",
+                start / 1000, frame.mode, (long long)time(NULL), (long long)frame.sky.epoch,
+                frame.sky.count, a ? a->callsign : "-", a ? a->route : "-", a ? a->trail_n : 0, fps,
+                fetches, diagnostic, (unsigned long)esp_get_free_heap_size(), entering, leaving);
             if (size > 0 && size < sizeof line) stream(line, size);
         }
         copying = req == 2;
@@ -328,7 +341,9 @@ void app_main(void) {
             last = start;
             frames = 0;
         }
-        int64_t spare = 50 - (millis() - start);
-        vTaskDelay(spare >= 10 ? pdMS_TO_TICKS(spare) : 1);
+        // Hold a steady two-tick cadence. Never replay missed frames in a burst.
+        if (xTaskDelayUntil(&wake, pdMS_TO_TICKS(20)) == pdFALSE) {
+            wake = xTaskGetTickCount();
+        }
     }
 }

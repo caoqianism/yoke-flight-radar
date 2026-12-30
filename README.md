@@ -2,9 +2,9 @@
 
 **[中文在线配置](https://caoqianism.github.io/yoke-flight-radar/?lang=zh) · [English setup](https://caoqianism.github.io/yoke-flight-radar/?lang=en) · [English guide](README.en.md)**
 
-把 ChipYoke c3mini 变成一台 320 × 240 的桌面航班显示器。薄荷绿的光束每 5 秒扫过一圈，金色小飞机标出下一架可能从头顶经过的航班。
+把 ChipYoke c3mini 变成一台 320 × 240 的桌面航班显示器。薄荷绿的光束每 6 秒扫过一圈，金色飞机对应右栏呼号，边缘小箭头预告即将进出的飞机。
 
-**v1.0.0-rc2** · ESP32-C3 · ST7789 · [下载候选固件](https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc2) · [刷写步骤](FLASH.md)
+**v1.0.0-rc3** · ESP32-C3 · ST7789 · [下载候选固件](https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc3) · [刷写步骤](FLASH.md)
 
 ![相同的 C 绘图代码生成的演示动画，北向上，右侧为经过倒计时和高度](docs/radar.gif)
 
@@ -14,7 +14,7 @@
 
 在连接 Yoke 的电脑上，用桌面 Chrome 或 Edge 打开[双语配置台](https://caoqianism.github.io/yoke-flight-radar/)。默认跟随浏览器语言，右上角可随时切换。关闭串口监视器，连接原生 USB 数据线，选择 Espressif USB 串口。无需安装 Python。
 
-1. **[刷机](https://caoqianism.github.io/yoke-flight-radar/?lang=zh)**。仅适用于 ChipYoke c3mini、ESP32-C3、4 MB 闪存及下方指南中的屏幕接线。网页检查芯片、保护状态和容量，备份整机。确认下载的文件为 4,194,304 字节后再安装。安装会替换引导程序、分区表和应用，可能影响原有数据。请先阅读[恢复指南](FLASH.md)。刷完自动回读三份镜像并检查启动。已装 RC2 请跳过此步。
+1. **[刷机](https://caoqianism.github.io/yoke-flight-radar/?lang=zh)**。仅适用于 ChipYoke c3mini、ESP32-C3、4 MB 闪存及下方指南中的屏幕接线。网页检查芯片、保护状态和容量，备份整机。确认下载的文件为 4,194,304 字节后再安装。安装会替换引导程序、分区表和应用，可能影响原有数据。请先阅读[恢复指南](FLASH.md)。刷完自动回读三份镜像并检查启动。已装 RC3 请跳过此步。
 2. **[Wi-Fi 与实况](https://caoqianism.github.io/yoke-flight-radar/?lang=zh#wifi)**。填写 2.4 GHz Wi-Fi、可用的航班数据地址和观测中心。重设网络会清除设备旧地图。若想保留配置或使用演示模式，直接进入地图。
 3. **[地图](https://caoqianism.github.io/yoke-flight-radar/?lang=zh#map)**。定位或输入经纬度，选择样式与量程，预览后写入。重启后会核对地图，点击「读取状态」检查实况。手机及不支持 Web Serial 的浏览器仍可预览和导出地图。
 
@@ -22,7 +22,7 @@
 
 ## 离线工具
 
-**[下载含固件和离线地图工具的 ZIP](https://github.com/caoqianism/yoke-flight-radar/releases/download/v1.0.0-rc2/yoke-flight-radar-v1.0.0-rc2-esp32c3.zip)**，完整解压后在电脑上打开 `tools/map.html`。地图工具和航班数据可以分开使用。如果准备接入实况，请先按下文配置网络，再设置地图。重设网络会移除已保存的地图。
+**[下载含固件和离线地图工具的 ZIP](https://github.com/caoqianism/yoke-flight-radar/releases/download/v1.0.0-rc3/yoke-flight-radar-v1.0.0-rc3-esp32c3.zip)**，完整解压后在电脑上打开 `tools/map.html`。地图工具和航班数据可以分开使用。如果准备接入实况，请先按下文配置网络，再设置地图。重设网络会移除已保存的地图。
 
 ![离线制图工具，选择观测中心、雷达样式与范围](docs/settings.png)
 
@@ -38,11 +38,13 @@ python -m pip install pyserial
 python tools/upload.py PORT yoke-45km.ymap
 ```
 
+方屏默认使用平滑地名。RC2 用户请关闭「平滑地名」或先升级。旧地图仍可用，重新生成并写入可获得新字形。圆屏使用标准地名。字体取决于浏览器可用字体，地名过密时优先保留靠近中心的可用标签。
+
 地图包包含中心坐标，请勿公开上传。设备保存一张地图。地图上传使用分块确认、CRC32 和写后回读，最大 5,600 字节。如果出现 `ERR storage`，请先备份设备，尝试减少本地图层，勿直接擦除原厂分区。取消勾选「底图」后写入网格也会移除上次的底图。
 
 ### 离线地图的来源
 
-[项目附带的 Natural Earth 数据](https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson) 为 1:10m 比例尺、v5.1.2 版，按[来源的公共领域说明](https://www.naturalearthdata.com/about/terms-of-use/)使用。数据经过简化，县界、道路和小城镇可能缺失。自选 GeoJSON 支持 FeatureCollection、Feature、点、线、多边形及其组合。地名取自点或属性 `center`、`centroid` 和 `name`。请使用自己有权使用的数据，并核对坐标系。工具不会将导入的文件发送至网络。
+[项目附带的 Natural Earth 数据](https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson) 为 1:10m 比例尺、v5.1.2 版，按[来源的公共领域说明](https://www.naturalearthdata.com/about/terms-of-use/)使用。数据经过简化，县界、道路和小城镇可能缺失。自选 GeoJSON 支持 FeatureCollection、Feature、点、线、多边形及其组合。地名取自点或属性 `center`、`centroid` 和 `name`。英文界面优先使用 name_en、NAME_EN 或 name:en，中文优先使用 name_zh 或 name:zh，缺少翻译时沿用原名。请使用自己有权使用的数据，并核对坐标系。工具不会将导入的文件发送至网络。
 
 `tools/atlas.js` 已预生成。需要复现时，在项目根目录执行 `python tools/build_atlas.py`。生成脚本从 Natural Earth 仓库下载六个固定版本的文件并校验 SHA-256。普通使用无需运行此步骤。
 
@@ -53,7 +55,8 @@ python tools/upload.py PORT yoke-45km.ymap
 | --- | --- |
 | ![T- 倒计时](docs/screen.png) | ![近距离脉冲](docs/overhead.png) |
 
-- **左侧**以观测点为圆心，上北下南。四层等距刻度随量程变化。箭头表示地面航迹方向，空心方块表示航迹方向未知。橙色表示高度低于 3,000 m，金色表示当前选中。
+- **左侧**以观测点为中心，北向上。机头表示航迹方向，未知方向显示空心方块。淡蓝色飞机低于 3,000 m，金色飞机对应右栏选中航班。
+- **边缘**的薄荷绿箭头朝内，橙色箭头朝外。按最新位置、航迹和地速估算未来 120 秒穿越方形或圆形显示边界的位置，最多显示四个互不拥挤的提示。仅考虑速度超过 100 km/h 的航班。入场预报需要数据源覆盖屏幕外，尚未入场的飞机不计入 AC。转弯或数据延迟会改变结果。
 - **右侧**显示呼号、航线、机型、水平距离、气压高度和地速。没有航线或机型信息时显示占位符。距离单位为 km，高度为 m，速度为 km/h。
 - **T-** 以当前地速和航迹做直线估算，显示距最近点的时间。只提示预计 5 分钟内到达设定提醒范围内的最近点且速度超过 100 km/h 的航班。飞机转弯后结果会变化。
 - **OVERHEAD** 表示水平距离已进入提醒范围（默认 5 km），优先跟踪最近一架。其余时间每 5 秒轮换目标。仅供桌面观赏，不用于导航、避碰或飞行决策。
@@ -105,7 +108,7 @@ python tools/simulator.py --bind LAN_IP
 | 标记 | 含义及处理 |
 | --- | --- |
 | WIFI / SYNC | 检查 Wi-Fi。HTTP 等待两份时间戳递增的快照，HTTPS 需要网络校时。 |
-| LIVE / CLEAR SKY | 已收到有效快照。空域内没有有效目标时显示 CLEAR SKY。HTTP 下时钟依赖数据源，无法独立鉴别延迟回放。 |
+| LIVE / CLEAR SKY | 已收到有效快照。范围内没有目标时显示 CLEAR SKY，有入场预告时显示 INBOUND。HTTP 下时钟依赖数据源，无法独立鉴别延迟回放。 |
 | STALE | readsb / dump1090 时间戳约 20 秒未推进，旧式中转格式为 75 秒。旧飞机停止显示，不会切换到模拟数据。 |
 | FEED ERR / TOO BIG | 检查 HTTP 或 HTTPS 地址、JSON 格式、响应体大小。连续失败后重试等待时间延长至 20 秒。 |
 | NVS ERR | 检查分区和配置。固件不会自动清空 NVS。 |
@@ -125,6 +128,10 @@ sh tools/preview.sh /path/to/map.ymap
 主机测试需要 C 编译器、zlib 开发头文件与 Python 3，会复用 IDF 自带的 cJSON。生成动图另需 FFmpeg。绘图采用两个 320 × 24 的 RGB565 缓冲区交替 DMA 传输，共 30 KiB。仪表数字由 `tools/digits.py` 从折线生成 4 位抗锯齿字形。
 
 仓库只包含航班显示固件、配套工具和模拟数据。正式使用需自备数据源。未包含私人站点、商业数据接口、天气或云中转服务。
+
+## RC3 验证
+
+在一台 ChipYoke c3mini 上更新应用并逐字节读回，保留原分区、网络和 45 km 英文方形地图。实况中出现了进出标记。20 秒串口采样测得主循环约 49.8 帧/秒，包含实况更新，实际速度受负载影响。网页安装、确认备份及写入流程在模拟串口测试。完整浏览器真机安装记录见下方 RC2 部分。
 
 ## RC2 实机验证范围
 

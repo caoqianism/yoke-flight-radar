@@ -98,6 +98,61 @@ static bool inside(const config_t *cfg, double x, double y) {
     return fabs(x) <= cfg->range_km && fabs(y) <= cfg->range_km;
 }
 
+// Clip the flight's forward track to the visible square or circle. Times are
+// relative to the observation, in seconds. Screen axes are east and south.
+static bool clip_axis(double p, double v, double r, double *enter, double *exit) {
+    if (fabs(v) < 1e-9) return fabs(p) < r;
+    double a = (-r - p) / v, b = (r - p) / v;
+    *enter = fmax(*enter, fmin(a, b));
+    *exit = fmin(*exit, fmax(a, b));
+    return *enter < *exit;
+}
+
+static void forecast(snapshot_t *s, const aircraft_t *a, int range, bool circle) {
+    if (a->hdg < 0 || a->spd_kmh <= 100) return;
+    double x = a->dx_km, y = a->dy_km, r = range;
+    double speed = a->spd_kmh / 3600.0;
+    double vx = sin(a->hdg * RAD) * speed, vy = -cos(a->hdg * RAD) * speed;
+    double enter = -INFINITY, exit = INFINITY;
+    if (circle) {
+        double cross = (x * vy - y * vx) / speed;
+        double chord = r * r - cross * cross;
+        if (chord <= 1e-7) return; // Tangency is not a crossing.
+        double center = -(x * vx + y * vy) / (speed * speed);
+        double half = sqrt(chord) / speed;
+        enter = center - half;
+        exit = center + half;
+    } else if (!clip_axis(x, vx, r, &enter, &exit) || !clip_axis(y, vy, r, &enter, &exit)) {
+        return;
+    }
+    bool inbound = circle ? hypot(x, y) > r : fmax(fabs(x), fabs(y)) > r;
+    double t = inbound ? enter : exit;
+    if (t <= 0 || t > 200 || exit - enter < 1) return;
+    int due = (int)lround(t * 1000) - a->age_ms;
+    if (due <= 0) return;
+    crossing_t e = {.due_ms = due,
+                    .age_ms = a->age_ms,
+                    .inbound = inbound,
+                    .x = 120 + lround((x + vx * t) * 115 / r),
+                    .y = 120 + lround((y + vy * t) * 115 / r)};
+    memcpy(e.cs, a->callsign, sizeof(e.cs));
+    memcpy(e.key, a->key, sizeof(e.key));
+    for (int j = 0; j < s->n_edges; ++j)
+        if (!strcmp(s->edges[j].key, e.key)) return;
+    int i = s->n_edges;
+    while (i && s->edges[i - 1].due_ms > due) {
+        if (i < MAX_EDGES) s->edges[i] = s->edges[i - 1];
+        --i;
+    }
+    if (i < MAX_EDGES) s->edges[i] = e;
+    if (s->n_edges < MAX_EDGES) ++s->n_edges;
+}
+
+static void add_track(snapshot_t *out, const config_t *cfg, aircraft_t p) {
+    forecast(out, &p, cfg->range_km, cfg->circle);
+    if (inside(cfg, p.dx_km, p.dy_km)) insert_nearest(out, p);
+}
+
 // Spherical azimuthal equidistant projection, in km east and south.
 static void project(const config_t *cfg, double lat, double lon, double *east, double *south) {
     double a = cfg->lat * RAD, b = lat * RAD, dl = (lon - cfg->lon) * RAD;
@@ -117,7 +172,7 @@ static void add_relative(snapshot_t *out, const config_t *cfg, const cJSON *a) {
     project(cfg, cfg->origin_lat, cfg->origin_lon, &ox, &oy);
     x += ox;
     y += oy;
-    if (!inside(cfg, x, y)) return;
+    if (!isfinite(x) || !isfinite(y) || fabs(x) > 400 || fabs(y) > 400) return;
     double km = hypot(x, y);
     aircraft_t p = {.dx_km = x, .dy_km = y, .dist_km = km, .hdg = -1, .spd_kmh = -1, .alt_m = NO_ALT};
     const char *key = cJSON_GetStringValue(cJSON_GetArrayItem(a, 0));
@@ -140,7 +195,7 @@ static void add_relative(snapshot_t *out, const config_t *cfg, const cJSON *a) {
     if (hdg >= 0 && hdg <= 360) p.hdg = lround(hdg) % 360;
     if (alt >= -610 && alt <= 31000) p.alt_m = lround(alt);
     if (speed >= 0 && speed < 3704) p.spd_kmh = lround(speed);
-    insert_nearest(out, p);
+    add_track(out, cfg, p);
 }
 
 static void add_plane(snapshot_t *out, const config_t *cfg, const cJSON *a) {
@@ -153,7 +208,7 @@ static void add_plane(snapshot_t *out, const config_t *cfg, const cJSON *a) {
         return;
     double x, y;
     project(cfg, lat, lon, &x, &y);
-    if (!inside(cfg, x, y)) return;
+    if (!isfinite(x) || !isfinite(y) || fabs(x) > 400 || fabs(y) > 400) return;
     aircraft_t p = {.dx_km = x,
                     .dy_km = y,
                     .dist_km = hypot(x, y),
@@ -175,7 +230,7 @@ static void add_plane(snapshot_t *out, const config_t *cfg, const cJSON *a) {
     if (alt >= -2000 && alt <= 100000) p.alt_m = lround(alt * .3048);
     if (speed >= 0 && speed < 2000) p.spd_kmh = lround(speed * 1.852);
     if (track >= 0 && track <= 360) p.hdg = lround(track) % 360;
-    insert_nearest(out, p);
+    add_track(out, cfg, p);
 }
 
 static const char *space(const char *s) {
@@ -276,7 +331,7 @@ void make_demo(snapshot_t *sky, int64_t ms, int range) {
         {"CA1735", "B738", "HGH-SZX", 185, 802, 8750, 27, -13},
         {"MF8062", "B789", "XMN-PEK", 15, 886, 10400, 19, -21},
         {"ZH9238", "A20N", "SZX-YIW", 68, 538, 4820, 11, -26},
-        {"FM9256", "B738", "KWE-SHA", 61, 832, 9800, -26, 13},
+        {"FM9256", "B738", "KWE-SHA", 150, 832, 9800, 10, 25},
         {"CX402", "B77W", "HKG-PVG", 33, 884, 11100, 34, 5},
         {"HO1207", "A320", "PVG-FOC", 166, 750, 7810, -33, 12},
         {"KN5210", "B737", "YIW-PKX", 15, 382, 1890, -8, 12},
@@ -292,6 +347,7 @@ void make_demo(snapshot_t *sky, int64_t ms, int range) {
         float u = sinf(flights[i].angle * RAD), v = -cosf(flights[i].angle * RAD);
         aircraft_t *a = &sky->planes[sky->count++];
         strcpy(a->callsign, flights[i].cs);
+        strcpy(a->key, flights[i].cs);
         strcpy(a->route, flights[i].route);
         strcpy(a->type, flights[i].type);
         a->hdg = flights[i].angle;
@@ -309,12 +365,43 @@ void make_demo(snapshot_t *sky, int64_t ms, int range) {
     }
 }
 
+void demo_edges(snapshot_t *s, int range, bool circle) {
+    for (int i = 0; i < s->count; i++)
+        forecast(s, &s->planes[i], range, circle);
+    aircraft_t example = {.key = "IN1",
+                          .callsign = "DEMO7",
+                          .dx_km = range * 1.13f,
+                          .dy_km = range * .35f,
+                          .hdg = 270,
+                          .spd_kmh = 900};
+    forecast(s, &example, range, circle);
+}
+
 void prepare_frame(frame_t *f, int64_t now, int alert_km) {
     int expire = f->sky.relative ? 75000 : EXPIRE_MS;
     snapshot_t *s = &f->sky;
     int64_t elapsed = now - s->received_ms;
     if (f->mode == LIVE && elapsed >= expire) f->mode = STALE;
     if (f->mode != DEMO && f->mode != LIVE) s->count = 0;
+    f->edge_mask = 0;
+    if (f->mode == LIVE || f->mode == DEMO) {
+        int shown = 0;
+        for (int i = 0; i < s->n_edges && shown < 4; ++i) {
+            const crossing_t *e = &s->edges[i];
+            int64_t left = e->due_ms - elapsed;
+            if (left <= 0 || left > 120000 || elapsed + e->age_ms >= expire) continue;
+            bool crowded = false;
+            for (int j = 0; j < i; ++j) {
+                if (!(f->edge_mask & (1u << j))) continue;
+                if (abs((int)e->x - s->edges[j].x) < 56 && abs((int)e->y - s->edges[j].y) < 18)
+                    crowded = true;
+            }
+            if (!crowded) {
+                f->edge_mask |= 1u << i;
+                ++shown;
+            }
+        }
+    }
     int n = 0, focus = -1;
     float near = alert_km, best = 301;
     f->overhead = false;
