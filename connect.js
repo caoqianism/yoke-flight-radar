@@ -75,6 +75,6 @@ $('write').onclick=async()=>{
   }catch(e){status.textContent='未完成写入。'+e.message}
   finally{
     controls.forEach(el=>el.disabled=false);
-    $('radius').disabled=!$('alert').checked;busy=false;buttons();
+    $('radius').disabled=!$('alert').checked;busy=false;$('smooth').disabled=circle||!$('map').checked;buttons();
   }
 };

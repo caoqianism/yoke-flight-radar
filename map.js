@@ -1,7 +1,7 @@
 'use strict';
 const mapText=(zh,en)=>document.documentElement.lang==='en'?en:zh;
 const $ = id => document.getElementById(id);
-const ranges = [25,45,90,120], colors = ['#0a1125','#2c5d75','#6764a3','#98afcc'];
+const ranges = [25,45,90,120], colors = ['#0a1125','#264b61','#45527d','#98afcc'];
 const c = document.querySelector('canvas').getContext('2d');
 const layer = document.createElement('canvas');
 layer.width=layer.height=224;
@@ -34,7 +34,56 @@ function project(lat,lon,radius){
   };
 }
 
-function drawMap(lat,lon){
+// AA1/RC3 square-map extension. Rasterize glyphs here, so the device
+// only needs a bounded mask, not fonts or an on-board text shaper.
+const overlay=document.createElement('canvas');
+overlay.width=overlay.height=224;
+const ink=overlay.getContext('2d');
+function smoothTiles(names){
+  const bytes=new Uint8Array(4096);
+  const scale=8,h=18,placed=[[112,112,7]],seen=new Set();
+  const tile=document.createElement('canvas');
+  const ctx=tile.getContext('2d',{willReadFrequently:true});
+  const font='600 12.5px "Avenir Next",system-ui,sans-serif';
+  let offset=1;
+  for(const [name,px,py] of names){
+    if(seen.has(name)||bytes[0]>=12)continue;
+    ctx.font=font;ctx.letterSpacing='.15px';
+    const w=2*Math.ceil(ctx.measureText(name).width/2+2.5);
+    if(w>202||offset+4+w*h>bytes.length)continue;
+    const x=Math.round(px),origin=Math.round(py);
+    if(x<w/2+5||x>219-w/2)continue;
+    const y=[origin,origin-18,origin+18].find(y=>y>=18&&y<=206&&
+      !placed.some(([a,b,width])=>Math.abs(x-a)<w/2+width+2&&Math.abs(y-b)<18));
+    if(y===undefined)continue;
+    placed.push([x,y,w/2]);seen.add(name);
+    tile.width=w*scale;tile.height=h*scale;
+    ctx.scale(scale,scale);ctx.font=font;ctx.letterSpacing='.15px';
+    ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(name,w/2,13);
+    const samples=ctx.getImageData(0,0,tile.width,tile.height).data;
+    const a=new Float32Array(w*h);
+    for(let j=0;j<h*scale;j++)for(let i=0;i<w*scale;i++)
+      a[(j>>3)*w+(i>>3)]+=samples[4*(j*w*scale+i)+3]/(255*scale*scale);
+    bytes[0]++;bytes.set([x-w/2,y-h/2,w,h],offset);offset+=4;
+    for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+      let halo=0;
+      for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+        if(i+dx<0||i+dx>=w||j+dy<0||j+dy>=h)continue;
+        halo=Math.max(halo,a[(j+dy)*w+i+dx]*Math.max(0,1.4-.55*Math.hypot(dx,dy)));
+      }
+      const shadow=Math.min(15,Math.round(halo*16)),alpha=Math.round(15*Math.pow(a[j*w+i],.82));
+      bytes[offset++]=shadow*16+alpha;
+      if(!shadow&&!alpha)continue;
+      const tx=x-w/2+i,ty=y-h/2+j;
+      ink.fillStyle='rgba(8,14,34,'+shadow*16/255+')';ink.fillRect(tx,ty,1,1);
+      ink.fillStyle='rgba(174,200,222,'+alpha/15+')';ink.fillRect(tx,ty,1,1);
+    }
+  }
+  return bytes[0]?bytes:null;
+}
+
+function drawMap(lat,lon,smooth){
+  ink.clearRect(0,0,224,224);
   const xy=project(lat,lon,km);
   const dy=km/100,dx=Math.min(180,dy/Math.max(.0001,cos(Math.min(90,Math.abs(lat)+dy)*rad)));
   const names=[];
@@ -80,13 +129,16 @@ function drawMap(lat,lon){
   for(const f of local){
     geometry(f.geometry);
     const props=f.properties||{};
-    name(props.name||props.NAME,f.geometry?.type==='Point'?f.geometry.coordinates:props.center||props.centroid);
+    const en=props.name_en||props.NAME_EN||props['name:en'];
+    const zh=props.name_zh||props['name:zh'];
+    name((document.documentElement.lang==='en'?en:zh)||props.name||props.NAME||en||zh,f.geometry?.type==='Point'?f.geometry.coordinates:props.center||props.centroid);
   }
   names.sort((a,b)=>hypot(a[1]-112,a[2]-112)-hypot(b[1]-112,b[2]-112));
   if(atlas)for(const [label,x,y] of atlas[1])name(label,[x,y]);
   g.textAlign='center';g.textBaseline='middle';g.font='600 11px system-ui, sans-serif';
   let occupied=[[112,112,7]];
-  for(const [label,x,py] of names){
+  const tiles=smooth?smoothTiles(names):null;
+  if(!tiles)for(const [label,x,py] of names){
     const y=(Math.abs(x-112)<24 && Math.abs(py-112)<16)?(py<112?92:132):py;
     const half=Math.ceil(g.measureText(label).width/2)+2;
     if(occupied.length>11 || x<half+4 || x>220-half || y<15 || y>209 ||
@@ -105,7 +157,10 @@ function drawMap(lat,lon){
     data.set(rgb[level],i*4);
   }
   g.putImageData(image,0,0);
-  return count?packed:null;
+  if(!tiles)return count?packed:null;
+  const extended=new Uint8Array(packed.length+tiles.length);
+  extended.set(packed);extended.set(tiles,packed.length);
+  return extended;
 }
 
 function valid(id){
@@ -117,6 +172,7 @@ function buttons(){
 function update(){
   const rev=++revision;
   packet=null;viewMap=false;buttons();
+  $('smooth').disabled=busy||circle||!$('map').checked;
   $('radius').disabled=!$('alert').checked;
   $('status').textContent='';
   for(const id of ['shape','range'])Array.from($(id).children).forEach((b,i)=>{
@@ -137,8 +193,16 @@ function update(){
 async function generate(rev){
   const lat=Math.round($('lat').valueAsNumber*1e6),lon=Math.round($('lon').valueAsNumber*1e6);
   const want=$('map').checked;
-  const raw=want?drawMap(lat/1e6,lon/1e6):null;
-  const data=raw?await transform(raw,new CompressionStream('deflate')):new Uint8Array();
+  const render=aa=>drawMap(lat/1e6,lon/1e6,aa);
+  let raw=want?render(!circle&&$('smooth').checked):null;
+  let data=raw?await transform(raw,new CompressionStream('deflate')):new Uint8Array();
+  if(rev!==revision)return;
+  if(data.length>5580 && raw.length>12544){
+    raw=render(false);
+    data=raw?await transform(raw,new CompressionStream('deflate')):new Uint8Array();
+    if(rev!==revision)return;
+    $('status').textContent=mapText('地图较密，已改用标准地名。','Dense map. Using standard labels.');
+  }
   if(rev!==revision)return;
   if(data.length>5580){
     if($('roads').checked){$('roads').checked=false;update();$('status').textContent=mapText('地图过密，已关闭主干道图层。','Map too dense. Roads disabled.');return}
@@ -150,6 +214,7 @@ async function generate(rev){
   v.setInt32(4,lat,true);v.setInt32(8,lon,true);bytes[12]=km;
   bytes[13]=Number(circle)+($('trail').checked?0:2)+(viewMap?4:0);
   bytes[14]=$('alert').checked?parseInt($('radius').value,10):0;
+  bytes[15]=Number(raw?.length>12544);
   bytes.set(data,16);
   v.setUint32(bytes.length-4,crc32(bytes.subarray(0,-4)),true);
   packet=bytes;buttons();
@@ -182,7 +247,7 @@ $('locate').onclick=()=>{
     $('lat').value=coords.latitude.toFixed(6);$('lon').value=coords.longitude.toFixed(6);$('lat').dispatchEvent(new Event('input'));
   },()=>{$('status').textContent=mapText('定位未成功。可直接输入经纬度。','Location unavailable. Enter coordinates.')},{timeout:12000});
 };
-for(const id of ['lat','lon','trail','map','alert','radius','roads'])$(id).oninput=update;
+for(const id of ['lat','lon','trail','map','alert','radius','roads','smooth'])$(id).oninput=update;
 $('download').onclick=()=>{
   const link=document.createElement('a');
   link.href=URL.createObjectURL(new Blob([packet]));
@@ -210,19 +275,31 @@ function line(x,y,X,Y,col){c.strokeStyle=col;c.lineWidth=.65;c.beginPath();c.mov
 function paint(t){
  c.setTransform(2,0,0,2,0,0);rect(0,0,320,240,'#070b18');c.save();c.beginPath();if(circle)c.arc(120,120,110,0,Math.PI*2);else c.rect(8,8,224,224);c.clip();rect(8,8,224,224,'#042b29');
  if(viewMap){c.imageSmoothingEnabled=false;c.drawImage(layer,8,8,224,224);}
- {c.strokeStyle=viewMap?'#2a2e4f':'#387868';c.lineWidth=.55;for(let r of [27,54,81,110]){c.beginPath();if(circle)c.arc(120,120,r,0,Math.PI*2);else c.rect(120-r,120-r,2*r,2*r);c.stroke()}line(8,120,232,120,'#34746c');line(120,8,120,232,'#34746c')}
- let ang=t/950;for(let i=1;i<=36;i++){c.fillStyle='rgba(82,248,179,'+(.27*(1-i/36)**2)+')';c.beginPath();c.moveTo(120,120);c.arc(120,120,162,ang-i*.023,ang-(i-1)*.023);c.fill()}
+ {c.strokeStyle=viewMap?'#2a2e4f':'#387868';c.lineWidth=.55;for(let r of circle?[54,107]:[111.5]){c.beginPath();if(circle)c.arc(120,120,r,0,Math.PI*2);else c.rect(120-r,120-r,2*r,2*r);c.stroke()}line(8,120,232,120,'#162a3b');line(120,8,120,232,'#162a3b')}
+ let ang=(t%6000)*Math.PI/3000-Math.PI/2;for(let i=1;i<=36;i++){c.fillStyle='rgba(82,248,179,'+(.27*(1-i/36)**2)+')';c.beginPath();c.moveTo(120,120);c.arc(120,120,162,ang-i*.023,ang-(i-1)*.023);c.fill()}
  line(120,120,120+162*Math.cos(ang),120+162*Math.sin(ang),'#8dffce');rect(119,119,3,3,'#fefdf2');
+ if(viewMap&&packet?.[15]) c.drawImage(overlay,8,8);
  let step=km/45,dx=-13+2*Math.sin(t/7000),dy=-14+4*Math.sin(t/7000);
  for(let [a,b,h,focus] of [[-28,22,.82],[22,-9,1.5],[10,25,2.9],[dx,dy,2.6,true]]){
  let x=120+a*107/km,y=120+b*107/km;c.save();c.translate(x,y);c.rotate(h);
  if($('trail').checked)line(0,0,0,24/step,'#9afadd88');
- c.rotate(-Math.PI/2);txt('✈︎',-6,5,14,focus?'#ffce74':'#b2ffdb');c.restore();
- if(focus){rect(x+10,y-6,43,11,'#ffcc70');txt('DEMO01',x+13,y+2,9,'#1c160d')}}
- c.restore();txt('N',117,17,9);txt('S',117,229,9);txt('W',10,123,9);txt('E',223,123,9);txt(km+'K',10,18,8,'#91a0cc');
+ const scale=focus?1:.73;c.scale(scale,scale);
+ c.fillStyle=focus?'#ffc247':'#d3fff2';
+ c.beginPath();
+ const wing=[[0,-7],[.72,-6.4],[1,-5],[1,-2],[6.7,1.35],[6.7,2.6],[.94,.85],[.67,4.2],[2.75,5.8],[2.75,6.6],[0,5.95]];
+ for(const [u,v] of wing)c.lineTo(u,v);
+ for(const [u,v] of wing.reverse())c.lineTo(-u,v);
+ c.closePath();c.fill();c.restore();
+ }
+ c.restore();
+ for(const [x,y,dir,col] of [[circle?228:235,160,Math.PI,'#5cf9c1'],[158,circle?228:235,Math.PI/2,'#ff9157']]){
+   c.save();c.translate(x,y);c.rotate(dir);c.strokeStyle=col;c.lineWidth=1.5;
+   c.beginPath();c.moveTo(-2,-3);c.lineTo(1,0);c.lineTo(-2,3);c.stroke();c.restore();
+ }
+ txt('N',117,17,9,'#85a6c4');txt(km+'KM',13,18,9,'#85a6c4');txt('04 AC',197,18,9,'#85a6c4');
  rect(240,0,80,240,'#101a2a');txt('● DEMO',249,20,10,'#ffc96d');txt('15:39',249,43,19,'#edf8ff');txt('AAA - BBB',249,65,10);line(249,74,311,74,'#668196');txt('DEMO01',249,94,14,'#ffc96d');txt('A321',249,110,10);
  txt('DIST KM',249,132,9,'#8ea7be');txt(Math.hypot(dx,dy).toFixed(1),249,154,19,'#ffcc70');txt('ALT M',249,172,9,'#8ea7be');txt('3040',249,194,19,'#edf8ff');txt($('alert').checked?'ALERT '+parseInt($('radius').value)+'KM':'ALERT OFF',249,222,10);
- setTimeout(()=>requestAnimationFrame(paint),50)
+ requestAnimationFrame(paint)
 }
 
 requestAnimationFrame(paint);

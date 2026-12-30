@@ -15,7 +15,7 @@
 <a href="https://github.com/caoqianism/yoke-flight-radar" target="_blank" rel="noopener">GitHub ↗</a>
 <button id="language" lang="en">English</button></div></header>
 <main>
-<div class="heading"><h1>航班雷达配置台</h1><small>CHIPYOKE C3MINI &nbsp; / &nbsp; RC2</small></div>
+<div class="heading"><h1>航班雷达配置台</h1><small>CHIPYOKE C3MINI &nbsp; / &nbsp; RC3</small></div>
 <p id="unsupported" class="warn" hidden>当前浏览器可以预览和导出地图。刷机与配置请在连接 Yoke 的电脑上，用 Chrome 或 Edge 打开此页。</p>
 <div class="deck">
 <figure>
@@ -44,8 +44,8 @@
 <label class="check"><input type="checkbox" id="saved">已保存备份，确认覆盖原固件</label>
 <div class="row"><button id="cancel">退出</button><button id="flash" class="primary">开始刷机</button></div>
 </div>
-<button class="text" data-page="1">已安装 RC2，直接配置 Wi-Fi →</button>
-<details><summary>无法连接或需要恢复设备？</summary><p>换一根支持数据的线，确认串口未被占用。若设备有 BOOT 和 RESET，按住 BOOT，点按 RESET 再松开 BOOT，重新连接。若已手动进下载模式，刷完请重新插拔。</p><a id="recovery" href="https://github.com/caoqianism/yoke-flight-radar/blob/v1.0.0-rc2/FLASH.md" target="_blank" rel="noopener">硬件引脚与恢复指南 ↗</a></details>
+<button class="text" data-page="1">已安装 RC3，直接配置 Wi-Fi →</button>
+<details><summary>无法连接或需要恢复设备？</summary><p>换一根支持数据的线，确认串口未被占用。若设备有 BOOT 和 RESET，按住 BOOT，点按 RESET 再松开 BOOT，重新连接。若已手动进下载模式，刷完请重新插拔。</p><a id="recovery" href="https://github.com/caoqianism/yoke-flight-radar/blob/v1.0.0-rc3/FLASH.md" target="_blank" rel="noopener">硬件引脚与恢复指南 ↗</a></details>
 </section>
 <section id="network" hidden>
 <h2>接入实时航班</h2>
@@ -84,6 +84,8 @@
 <nav id="range"><button>25 km</button><button>45 km</button><button>90 km</button><button>120 km</button></nav>
 <aside><label><input type="checkbox" id="map" checked>底图</label><label><input type="checkbox" id="roads" checked>主干道</label><label><input type="checkbox" id="trail" checked>尾迹</label><label><input type="checkbox" id="alert" checked>过顶提醒</label>
 <select id="radius" aria-label="过顶范围"><option>3 km</option><option selected>5 km</option><option>8 km</option></select></aside>
+<label class="check"><input type="checkbox" id="smooth" checked>平滑地名（方屏，RC3）</label>
+<p>薄荷绿箭头朝内，橙色箭头朝外，预告未来两分钟的进出。旧版 RC2 请关闭平滑地名。</p>
 <details><summary>叠加本地 GeoJSON</summary>
 <p>可同时添加多个 WGS84 边界、水系或地名文件。</p>
 <input type="file" id="geo" accept=".json,.geojson" multiple><p id="loaded"></p><button id="clear">移除本地图层</button></details>
@@ -95,7 +97,7 @@
 <p id="notice" role="status"></p><p id="status" role="status"></p>
 </div>
 </div>
-<footer>配置与制图在浏览器本地完成，定位由浏览器提供。仅供观赏。<span><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> · <a href="licenses.txt" target="_blank" rel="noopener">开源许可</a> · <a href="https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc2" target="_blank" rel="noopener">离线包 ↗</a></span></footer>
+<footer>配置与制图在浏览器本地完成，定位由浏览器提供。仅供观赏。<span><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> · <a href="licenses.txt" target="_blank" rel="noopener">开源许可</a> · <a href="https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc3" target="_blank" rel="noopener">离线包 ↗</a></span></footer>
 </main>
-<script src="lang.js"></script><script src="map.js" data-atlas="atlas.js"></script><script src="connect.js"></script><script type="module" src="app.js"></script>
+<script src="lang.js?v=7f34dbcd83ee"></script><script src="map.js?v=7f34dbcd83ee" data-atlas="atlas.js"></script><script src="connect.js?v=7f34dbcd83ee"></script><script type="module" src="app.js?v=7f34dbcd83ee"></script>
 </body></html>
