@@ -5,10 +5,10 @@ import {images, digest} from './images.js';
 
 // Build only an explicit allowlist. Never publish a working directory or device backup.
 const src = process.argv[2];
-if (!src || resolve(src) === resolve('dist')) throw Error('npm run build -- /path/to/unpacked-rc3');
+if (!src || resolve(src) === resolve('dist')) throw Error('npm run build -- /path/to/unpacked-rc3-ui2');
 const bins = await Promise.all(images.map(async ([name,,hash]) => {
   const bytes = await readFile(join(src,name));
-  if(await digest(bytes)!==hash)throw Error('Wrong RC3 binary: '+name);
+  if(await digest(bytes)!==hash)throw Error('Wrong RC3 UI2 binary: '+name);
   return [name,bytes];
 }));
 await mkdir('dist',{recursive:true});
@@ -24,7 +24,8 @@ for (const file of ['index.html','app.js','install.js']) {
 }
 await build({entryPoints:['rom.js'],bundle:true,format:'esm',target:'es2022',minify:true,
              legalComments:'eof',outfile:'dist/rom.js'});
-const notices=[];
+const notices=['Yoke Flight Radar (original code)\n'+await readFile('../LICENSE','utf8'),
+  'Barlow Semi Condensed (firmware)\n'+await readFile('../licenses/Barlow-OFL.txt','utf8')];
 for(const file of ['@espressif/esptool-js/LICENSE','esp-flasher-stub/LICENSE-MIT','pako/LICENSE','atob-lite/LICENSE.md'])
   notices.push(file+'\n'+await readFile('node_modules/'+file,'utf8'));
 await writeFile('dist/licenses.txt',notices.join('\n\n'));

@@ -272,6 +272,41 @@ init();
 function rect(x,y,w,h,col){c.fillStyle=col;c.fillRect(x,y,w,h)}
 function txt(text,x,y,size,col='#b6f7dc'){c.fillStyle=col;c.font='bold '+size+'px monospace';c.fillText(text,x,y)}
 function line(x,y,X,Y,col){c.strokeStyle=col;c.lineWidth=.65;c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.stroke()}
+// Illustrative traffic only. The timer starts on the first painted frame.
+const samples=[
+  [-13,-14,2.6,'HGH','SZX','B738',3040,748],
+  [22,-9,1.5,'SHA','CAN','A321',8750,825],
+  [10,25,2.9,'XMN','PEK','B789',10400,886],
+  [-28,22,.82,'PVG','FOC','A320',2760,590]
+];
+let previewStart;
+function paintPanel(ms,index,x,y){
+ const [,,,origin,dest,type,alt,speed]=samples[index];
+ const white='#e4f2fa',muted='#95b1c6',gold='#ffc247';
+ const two=n=>String(n).padStart(2,'0');
+ const dir=['N','NE','E','SE','S','SW','W','NW'][Math.round(atan2(x,-y)*4/Math.PI+8)%8];
+ c.save();
+ function label(text,top,size=11,color=muted,right=false,max=65){
+   c.font='600 '+size+'px "Arial Narrow",system-ui,sans-serif';
+   c.fillStyle=color;c.textAlign=right?'right':'left';
+   c.fillText(text,right?313:248,top+size*.73,max);
+ }
+ rect(240,0,80,240,'#0a1523');rect(240,0,1,240,'#253c52');
+ label('● DEMO',9,11,gold);
+ label(two(Math.floor(ms/60000)%100)+':'+two(Math.floor(ms/1000)%60),26,19,white);
+ for(const top of [50,115])rect(248,top,65,1,'#253c52');
+ label('DEMO'+two(index+1),61,15,gold);
+ label(origin,81,11,white,false,23);label(dest,81,11,white,true,23);
+ line(275,85,285,85,muted);line(282,82,285,85,muted);line(282,88,285,85,muted);
+ label(type,98);label(two(index+1)+'/04',98,11,muted,true);
+ label(dir,126,11,'#71cec5',true);
+ for(const [top,name,value,unit,width] of [[126,'DIST',hypot(x,y).toFixed(1),'km',46],
+     [164,'ALT',alt,'m',51],[202,'SPEED',speed,'km/h',36]]){
+   label(name,top);label(value,top+14,19,white,false,width);
+   label(unit,top+20,11,muted,true);
+ }
+ c.restore();
+}
 function paint(t){
  c.setTransform(2,0,0,2,0,0);rect(0,0,320,240,'#070b18');c.save();c.beginPath();if(circle)c.arc(120,120,110,0,Math.PI*2);else c.rect(8,8,224,224);c.clip();rect(8,8,224,224,'#042b29');
  if(viewMap){c.imageSmoothingEnabled=false;c.drawImage(layer,8,8,224,224);}
@@ -279,12 +314,17 @@ function paint(t){
  let ang=(t%6000)*Math.PI/3000-Math.PI/2;for(let i=1;i<=36;i++){c.fillStyle='rgba(82,248,179,'+(.27*(1-i/36)**2)+')';c.beginPath();c.moveTo(120,120);c.arc(120,120,162,ang-i*.023,ang-(i-1)*.023);c.fill()}
  line(120,120,120+162*Math.cos(ang),120+162*Math.sin(ang),'#8dffce');rect(119,119,3,3,'#fefdf2');
  if(viewMap&&packet?.[15]) c.drawImage(overlay,8,8);
- let step=km/45,dx=-13+2*Math.sin(t/7000),dy=-14+4*Math.sin(t/7000);
- for(let [a,b,h,focus] of [[-28,22,.82],[22,-9,1.5],[10,25,2.9],[dx,dy,2.6,true]]){
+ previewStart??=t;
+ const elapsed=t-previewStart,selected=Math.floor(elapsed/30000)%samples.length;
+ const step=km/45,fit=Math.min(1,km/40);
+ const planes=samples.map(([x,y,h],i)=>[fit*(x+2*sin(t/7000+i)),fit*(y+3*sin(t/7000+i)),h]);
+ const [dx,dy]=planes[selected];
+ for(const [i,[a,b,h]] of planes.entries()){
+ const focus=i===selected;
  let x=120+a*107/km,y=120+b*107/km;c.save();c.translate(x,y);c.rotate(h);
  if($('trail').checked)line(0,0,0,24/step,'#9afadd88');
  const scale=focus?1:.73;c.scale(scale,scale);
- c.fillStyle=focus?'#ffc247':'#d3fff2';
+ c.fillStyle=focus?'#ffc247':samples[i][6]<3000?'#8ccaef':'#d3fff2';
  c.beginPath();
  const wing=[[0,-7],[.72,-6.4],[1,-5],[1,-2],[6.7,1.35],[6.7,2.6],[.94,.85],[.67,4.2],[2.75,5.8],[2.75,6.6],[0,5.95]];
  for(const [u,v] of wing)c.lineTo(u,v);
@@ -297,8 +337,7 @@ function paint(t){
    c.beginPath();c.moveTo(-2,-3);c.lineTo(1,0);c.lineTo(-2,3);c.stroke();c.restore();
  }
  txt('N',117,17,9,'#85a6c4');txt(km+'KM',13,18,9,'#85a6c4');txt('04 AC',197,18,9,'#85a6c4');
- rect(240,0,80,240,'#101a2a');txt('● DEMO',249,20,10,'#ffc96d');txt('15:39',249,43,19,'#edf8ff');txt('AAA - BBB',249,65,10);line(249,74,311,74,'#668196');txt('DEMO01',249,94,14,'#ffc96d');txt('A321',249,110,10);
- txt('DIST KM',249,132,9,'#8ea7be');txt(Math.hypot(dx,dy).toFixed(1),249,154,19,'#ffcc70');txt('ALT M',249,172,9,'#8ea7be');txt('3040',249,194,19,'#edf8ff');txt($('alert').checked?'ALERT '+parseInt($('radius').value)+'KM':'ALERT OFF',249,222,10);
+ paintPanel(elapsed,selected,dx,dy);
  requestAnimationFrame(paint)
 }
 

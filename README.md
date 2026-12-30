@@ -2,9 +2,9 @@
 
 **[中文在线配置](https://caoqianism.github.io/yoke-flight-radar/?lang=zh) · [English setup](https://caoqianism.github.io/yoke-flight-radar/?lang=en) · [English guide](README.en.md)**
 
-把 ChipYoke c3mini 变成一台 320 × 240 的桌面航班显示器。薄荷绿的光束每 6 秒扫过一圈，金色飞机对应右栏呼号，边缘小箭头预告即将进出的飞机。
+把 ChipYoke c3mini 变成一台 320 × 240 的桌面航班显示器。薄荷绿的光束每 6 秒扫过一圈，金色飞机对应右栏呼号，边缘小箭头预告即将进出的飞机。普通航班每 30 秒换一架，距离、高度和地速用同一字号显示。
 
-**v1.0.0-rc3** · ESP32-C3 · ST7789 · [下载候选固件](https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc3) · [刷写步骤](FLASH.md)
+**v1.0.0-rc3-ui2** · ESP32-C3 · ST7789 · [下载候选固件](https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc3-ui2) · [刷写步骤](FLASH.md)
 
 ![相同的 C 绘图代码生成的演示动画，北向上，右侧为经过倒计时和高度](docs/radar.gif)
 
@@ -14,7 +14,7 @@
 
 在连接 Yoke 的电脑上，用桌面 Chrome 或 Edge 打开[双语配置台](https://caoqianism.github.io/yoke-flight-radar/)。默认跟随浏览器语言，右上角可随时切换。关闭串口监视器，连接原生 USB 数据线，选择 Espressif USB 串口。无需安装 Python。
 
-1. **[刷机](https://caoqianism.github.io/yoke-flight-radar/?lang=zh)**。仅适用于 ChipYoke c3mini、ESP32-C3、4 MB 闪存及下方指南中的屏幕接线。网页检查芯片、保护状态和容量，备份整机。确认下载的文件为 4,194,304 字节后再安装。安装会替换引导程序、分区表和应用，可能影响原有数据。请先阅读[恢复指南](FLASH.md)。刷完自动回读三份镜像并检查启动。已装 RC3 请跳过此步。
+1. **[刷机](https://caoqianism.github.io/yoke-flight-radar/?lang=zh)**。仅适用于 ChipYoke c3mini、ESP32-C3、4 MB 闪存及下方指南中的屏幕接线。网页检查芯片、保护状态和容量，备份整机。确认下载的文件为 4,194,304 字节后再安装。安装会替换引导程序、分区表和应用，可能影响原有数据。请先阅读[恢复指南](FLASH.md)。刷完自动回读三份镜像并检查启动。已装 RC3 UI2 请跳过此步。
 2. **[Wi-Fi 与实况](https://caoqianism.github.io/yoke-flight-radar/?lang=zh#wifi)**。填写 2.4 GHz Wi-Fi、可用的航班数据地址和观测中心。重设网络会清除设备旧地图。若想保留配置或使用演示模式，直接进入地图。
 3. **[地图](https://caoqianism.github.io/yoke-flight-radar/?lang=zh#map)**。定位或输入经纬度，选择样式与量程，预览后写入。重启后会核对地图，点击「读取状态」检查实况。手机及不支持 Web Serial 的浏览器仍可预览和导出地图。
 
@@ -22,7 +22,7 @@
 
 ## 离线工具
 
-**[下载含固件和离线地图工具的 ZIP](https://github.com/caoqianism/yoke-flight-radar/releases/download/v1.0.0-rc3/yoke-flight-radar-v1.0.0-rc3-esp32c3.zip)**，完整解压后在电脑上打开 `tools/map.html`。地图工具和航班数据可以分开使用。如果准备接入实况，请先按下文配置网络，再设置地图。重设网络会移除已保存的地图。
+**[下载含固件和离线地图工具的 ZIP](https://github.com/caoqianism/yoke-flight-radar/releases/download/v1.0.0-rc3-ui2/yoke-flight-radar-v1.0.0-rc3-ui2-esp32c3.zip)**，完整解压后在电脑上打开 `tools/map.html`。地图工具和航班数据可以分开使用。如果准备接入实况，请先按下文配置网络，再设置地图。重设网络会移除已保存的地图。
 
 ![离线制图工具，选择观测中心、雷达样式与范围](docs/settings.png)
 
@@ -125,16 +125,20 @@ sh tests/run.sh
 sh tools/preview.sh /path/to/map.ymap
 ```
 
-主机测试需要 C 编译器、zlib 开发头文件与 Python 3，会复用 IDF 自带的 cJSON。生成动图另需 FFmpeg。绘图采用两个 320 × 24 的 RGB565 缓冲区交替 DMA 传输，共 30 KiB。本地 UI2 试验版的右栏使用 [Barlow Semi Condensed](https://github.com/google/fonts/tree/main/ofl/barlowsemicondensed) 字形，随源码附带 [SIL OFL 1.1 许可](licenses/Barlow-OFL.txt)。实时状态旁的秒数表示数据距上次更新的时间。重新生成字形时，按 `tools/panel_font.py` 文件头的说明操作，普通编译无需安装字体。
+主机测试需要 C 编译器、zlib 开发头文件与 Python 3，会复用 IDF 自带的 cJSON。生成动图另需 FFmpeg。绘图采用两个 320 × 24 的 RGB565 缓冲区交替 DMA 传输，共 30 KiB。右栏使用 [Barlow Semi Condensed](https://github.com/google/fonts/tree/main/ofl/barlowsemicondensed) 字形，随源码附带 [SIL OFL 1.1 许可](licenses/Barlow-OFL.txt)。实时状态旁的秒数表示数据距上次更新的时间。重新生成字形时，按 `tools/panel_font.py` 文件头的说明操作，普通编译无需安装字体。
 
 仓库只包含航班显示固件、配套工具和模拟数据。正式使用需自备数据源。未包含私人站点、商业数据接口、天气或云中转服务。
 
-## RC3 验证
+## RC3 UI2 验证
 
-在一台 ChipYoke c3mini 上更新应用并逐字节读回，保留原分区、网络和 45 km 英文方形地图。实况中出现了进出标记。20 秒串口采样测得主循环约 49.8 帧/秒，包含实况更新，实际速度受负载影响。网页安装、确认备份及写入流程在模拟串口测试。完整浏览器真机安装记录见下方 RC2 部分。
+在一台 ChipYoke c3mini 上更新应用并逐字节读回，保留原分区、网络和 45 km 英文方形地图。实况中出现了进出标记。连续 322 次实况采样中，两次轮换间隔均约 30 秒。第二架显示期间场内目标从 5 架增加到 8 架，选中航班保持不变。串口报告主循环约 49 至 50 帧/秒，实际速度受负载影响。网页安装、确认备份及写入流程在模拟串口测试。完整浏览器真机安装记录见下方 RC2 部分。
 
 ## RC2 实机验证范围
 
 在一台 ChipYoke c3mini 上保留现有分区表，只更新应用区。测试了无底图网格、自动底图、90 km 圆形地图和 45 km 方形地图，重启后核对视图校验值。方形视图连续三批实况的时间戳和选中呼号均与数据源匹配。早期测试使用 Python 上传工具。另在同一台设备上通过 Linux Chrome for Testing 和正式配置网页完成整机安装。网页下载的 4 MiB 备份与独立读回一致，三份固件均通过回读。使用原厂 Wi-Fi 槽位保存网络配置后，通过网页写入带自选图层的 45 km 方形地图，核对地图校验值与实况数据。手填新密码仅通过模拟串口测试。
 
 这台设备开启串口时会重启。读取状态时网页会保持同一连接，最多等待约 25 秒以确认联网。未覆盖所有硬件批次、浏览器和长期运行情形。
+
+## 开源许可
+
+项目自有代码采用 [MIT 许可](LICENSE)，署名 caoqianism。Barlow 字形适用 [SIL OFL 1.1](licenses/Barlow-OFL.txt)。第三方组件保留各自的许可，见[网页许可清单](https://caoqianism.github.io/yoke-flight-radar/licenses.txt)。地图来源见上方说明。接入的航班数据不包含在代码许可内。
