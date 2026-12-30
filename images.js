@@ -1,7 +1,7 @@
 export const images = [
   ['bootloader.bin', 0, 'cc1ed5fb9b4ab4e170c0834eb72dbbd40f21547eb7df20021adb880f0cbce1ed'],
   ['partition-table.bin', 0x8000, '5295e8c42d6fb5f95e4e8a185932c6191d27cfc5078322475347e40e71af815a'],
-  ['yoke_flight_radar.bin', 0x10000, 'e3abdb9c9d16cc68ad1c901ea85be51b0bcbe4e7af65b09414ed66bc56fdaa4c']
+  ['yoke_flight_radar.bin', 0x10000, '5ec15753792e45ad9d9b839ad9931a324c9e60756096972405ab8f077e272d11']
 ];
 export async function digest(bytes) {
   const hash = await crypto.subtle.digest('SHA-256', bytes);

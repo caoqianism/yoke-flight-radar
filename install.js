@@ -1,4 +1,4 @@
-import {images, digest} from './images.js?v=e3abdb9c9d16';
+import {images, digest} from './images.js?v=5ec15753792e';
 const capacity=4*1024*1024;
 
 export async function firmware() {

@@ -15,7 +15,7 @@
 <a href="https://github.com/caoqianism/yoke-flight-radar" target="_blank" rel="noopener">GitHub ↗</a>
 <button id="language" lang="en">English</button></div></header>
 <main>
-<div class="heading"><h1>航班雷达配置台</h1><small>CHIPYOKE C3MINI &nbsp; / &nbsp; RC3 UI2</small></div>
+<div class="heading"><h1>航班雷达配置台</h1><small>CHIPYOKE C3MINI &nbsp; / &nbsp; RC3 UI3a</small></div>
 <p id="unsupported" class="warn" hidden>当前浏览器可以预览和导出地图。刷机与配置请在连接 Yoke 的电脑上，用 Chrome 或 Edge 打开此页。</p>
 <div class="deck">
 <figure>
@@ -23,7 +23,7 @@
 <canvas width="640" height="480" aria-label="Yoke 雷达屏幕模拟预览"></canvas>
 <figcaption><span id="cap"></span><span id="example">上海示例</span></figcaption>
 <div class="monitor"><span id="device" role="status">尚未读取设备</span><button id="probe">读取状态</button></div>
-<p>模拟航班每 30 秒切换。连接 Yoke 后可读取实机状态。</p>
+<p>金色呼号与右栏同步，模拟航班每 30 秒切换。</p>
 </figure>
 <div class="panel">
 <nav id="steps" aria-label="配置步骤">
@@ -44,8 +44,8 @@
 <label class="check"><input type="checkbox" id="saved">已保存备份，确认覆盖原固件</label>
 <div class="row"><button id="cancel">退出</button><button id="flash" class="primary">开始刷机</button></div>
 </div>
-<button class="text" data-page="1">已安装 RC3 UI2，直接配置 Wi-Fi →</button>
-<details><summary>无法连接或需要恢复设备？</summary><p>换一根支持数据的线，确认串口未被占用。若设备有 BOOT 和 RESET，按住 BOOT，点按 RESET 再松开 BOOT，重新连接。若已手动进下载模式，刷完请重新插拔。</p><a id="recovery" href="https://github.com/caoqianism/yoke-flight-radar/blob/v1.0.0-rc3-ui2/FLASH.md" target="_blank" rel="noopener">硬件引脚与恢复指南 ↗</a></details>
+<button class="text" data-page="1">已安装 RC3 UI3a，直接配置 Wi-Fi →</button>
+<details><summary>无法连接或需要恢复设备？</summary><p>换一根支持数据的线，确认串口未被占用。若设备有 BOOT 和 RESET，按住 BOOT，点按 RESET 再松开 BOOT，重新连接。若已手动进下载模式，刷完请重新插拔。</p><a id="recovery" href="https://github.com/caoqianism/yoke-flight-radar/blob/v1.0.0-rc3-ui3a/FLASH.md" target="_blank" rel="noopener">硬件引脚与恢复指南 ↗</a></details>
 </section>
 <section id="network" hidden>
 <h2>接入实时航班</h2>
@@ -97,7 +97,7 @@
 <p id="notice" role="status"></p><p id="status" role="status"></p>
 </div>
 </div>
-<footer>配置与制图在浏览器本地完成，定位由浏览器提供。仅供观赏。<span><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> · <a href="licenses.txt" target="_blank" rel="noopener">开源许可</a> · <a href="https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc3-ui2" target="_blank" rel="noopener">离线包 ↗</a></span></footer>
+<footer>配置与制图在浏览器本地完成，定位由浏览器提供。仅供观赏。<span><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> · <a href="licenses.txt" target="_blank" rel="noopener">开源许可</a> · <a href="https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc3-ui3a" target="_blank" rel="noopener">离线包 ↗</a></span></footer>
 </main>
-<script src="lang.js?v=e3abdb9c9d16"></script><script src="map.js?v=e3abdb9c9d16" data-atlas="atlas.js"></script><script src="connect.js?v=e3abdb9c9d16"></script><script type="module" src="app.js?v=e3abdb9c9d16"></script>
+<script src="lang.js?v=5ec15753792e"></script><script src="map.js?v=5ec15753792e" data-atlas="atlas.js"></script><script src="connect.js?v=5ec15753792e"></script><script type="module" src="app.js?v=5ec15753792e"></script>
 </body></html>
