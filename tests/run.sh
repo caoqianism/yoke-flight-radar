@@ -20,3 +20,5 @@ sh tests/build.sh tests/panel.c main/view.c -O2 -lz -o build-host/panel
 build-host/panel
 sh tests/build.sh tests/rotation.c -o build-host/rotation
 build-host/rotation
+sh tests/build.sh tests/traffic.c main/view.c -O2 -lz -o build-host/traffic
+build-host/traffic

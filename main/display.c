@@ -307,31 +307,34 @@ static void draw_str(int x, int y, const char *s, uint16_t c, int scale) {
 }
 #include "airframes.h"
 
-static void aircraft_symbol(int x, int y, int hdg, bool focus, uint16_t color) {
-    int n = focus ? 15 : 11, r = n / 2;
-    if (y + r < g_strip_y0 || y - r >= g_strip_y1) return;
+// Eighth-pixel coverage prevents one-pixel jumps at typical desktop ranges.
+static void aircraft_symbol(int x8, int y8, int hdg, bool focus, uint16_t color) {
+    int n = focus ? 15 : 11, r = n / 2, x = x8 / 8, y = y8 / 8;
+    if (y + r + 1 < g_strip_y0 || y - r >= g_strip_y1) return;
     int id = ((hdg + 2) / 5) % 72;
     const uint8_t *mask = focus ? jet15[id % 18] : jet11[id % 18];
-    uint16_t c = (color >> 8) | (color << 8);
+    int fx = x8 & 7, fy = y8 & 7;
+    uint16_t weights[16][16] = {0};
     for (int i = 0; i < n * n; ++i) {
         int a = (mask[i >> 1] >> ((i & 1) ? 0 : 4)) & 15;
         if (!a) continue;
-        int u = i % n - r, v = i / n - r;
-        switch (id / 18) {
-        case 0:
-            put_px_alpha(x + u, y + v, c >> 8, (c >> 3) & 252, (c << 3) & 248, a * 17);
-            break;
-        case 1:
-            put_px_alpha(x - v, y + u, c >> 8, (c >> 3) & 252, (c << 3) & 248, a * 17);
-            break;
-        case 2:
-            put_px_alpha(x - u, y - v, c >> 8, (c >> 3) & 252, (c << 3) & 248, a * 17);
-            break;
-        default:
-            put_px_alpha(x + v, y - u, c >> 8, (c >> 3) & 252, (c << 3) & 248, a * 17);
-            break;
+        int u = i % n, v = i / n;
+        for (int j = id / 18; j; --j) {
+            int old = u;
+            u = n - 1 - v;
+            v = old;
         }
+        weights[v][u] += a * (8-fx) * (8-fy);
+        weights[v][u+1] += a * fx * (8-fy);
+        weights[v+1][u] += a * (8-fx) * fy;
+        weights[v+1][u+1] += a * fx * fy;
     }
+    uint16_t c = (color >> 8) | (color << 8);
+    for (int v = 0; v <= n; ++v)
+        for (int u = 0; u <= n; ++u)
+            if (weights[v][u])
+                put_px_alpha(x+u-r, y+v-r, c >> 8, (c >> 3) & 252, (c << 3) & 248,
+                             (weights[v][u]*17 + 32) >> 6);
 }
 
 static const char *deg_to_dir(int deg) {
@@ -347,6 +350,53 @@ static const char *deg_to_dir(int deg) {
 #define DIM RGB(133, 166, 196)
 #define RULE RGB(37, 60, 82)
 #define TEXT(x, y, s, c) draw_str(x, y, s, c, 1)
+
+#include "panel_font.h"
+
+#define PANEL_BG RGB(10, 21, 35)
+#define PAPER RGB(228, 242, 250)
+#define MUTED RGB(149, 177, 198)
+enum { LEFT = 248, RIGHT = 313, ETA_Y = 98 };
+
+static const panel_glyph_t *glyph(const panel_face_t *face, unsigned char ch) {
+    int index = ch >= 32 && ch < 128 ? ch - 32 : 0;
+    if (!face->glyphs[index].width) index = '-' - 32;
+    return &face->glyphs[index];
+}
+
+static int line_width(const panel_face_t *face, const char *str, int gap) {
+    int width = 0;
+    for (; *str; ++str) width += glyph(face, *str)->width + (width ? gap : 0);
+    return width;
+}
+
+// y is the top of the capitals. Each glyph includes one extra row on either side.
+static void typeset(const panel_face_t *face, int x, int y, const char *str, int gap, uint16_t ink) {
+    --y;
+    if (y >= g_strip_y1 || y + face->height <= g_strip_y0) return;
+    uint16_t c = (ink >> 8) | (ink << 8);
+    int first = g_strip_y0 > y ? g_strip_y0 - y : 0;
+    int end = y + face->height > g_strip_y1 ? g_strip_y1 - y : face->height;
+    for (; *str; ++str) {
+        const panel_glyph_t *g = glyph(face, *str);
+        const uint8_t *pixels = face->alpha + g->start;
+        for (int j = first; j < end; ++j) {
+            for (int i = 0; i < g->width; ++i) {
+                int k = j * g->width + i;
+                int v = pixels[k / 2];
+                int a = k & 1 ? v & 15 : v >> 4;
+                if (a && x + i >= 0 && x + i < LCD_W) {
+                    const uint16_t bg = g_strip_buf[(y + j - g_strip_y0)*LCD_W + x+i];
+                    put_px(x + i, y + j, blend_be(bg, c >> 8, (c >> 3) & 252,
+                                                  (c << 3) & 248, a * 17));
+                }
+            }
+        }
+        x += g->width + gap;
+    }
+}
+
+#include "traffic.h"
 
 // Render above the sweep and range grid but behind flight symbols and readouts.
 static void draw_place_names(const uint8_t *p, const snapshot_t *s, float scale) {
@@ -497,63 +547,23 @@ static void scope(const frame_t *f, const config_t *cfg, int64_t ms, int u, int 
     for (int k = 0; k <= s->count; k++) {
         bool focus = (k == s->count);
         if ((!focus && k == f->focus) || (focus && f->focus < 0)) continue;
-        const aircraft_t *a = &s->planes[focus ? f->focus : k];
-        int px = cx + lroundf(a->dx_km * scale), py = cy + lroundf(a->dy_km * scale);
-        if (px < 15) px = 15;
-        if (px > 224) px = 224;
-        if (py < 15) py = 15;
-        if (py > 224) py = 224;
+        int i = focus ? f->focus : k;
+        const aircraft_t *a = &s->planes[i];
+        const pose_t *p = &poses[i];
+        int px = (p->x8+4)/8, py = (p->y8+4)/8;
         uint16_t c = focus ? AMBER : (a->alt_m != NO_ALT && a->alt_m < 3000 ? RGB(140, 202, 239) : ICE);
         if (!cfg->hide_trail)
             draw_fading_trail(a, (float)range, focus ? 255 : 84, focus ? 192 : 246, focus ? 53 : 198,
                               40, 220);
+        if (!cfg->hide_trail && a->hdg >= 0)
+            draw_line_alpha(cx+lroundf(a->dx_km*scale), cy+lroundf(a->dy_km*scale), px, py,
+                            focus ? 255 : 84, focus ? 192 : 246, focus ? 53 : 198, 125);
         if (a->hdg < 0)
             draw_rect(px - 2, py - 2, 5, 5, c);
         else
-            aircraft_symbol(px, py, a->hdg, focus, c);
+            aircraft_symbol(p->x8, p->y8, a->hdg, focus, c);
     }
-}
-
-#include "panel_font.h"
-
-#define PANEL_BG RGB(10, 21, 35)
-#define PAPER RGB(228, 242, 250)
-#define MUTED RGB(149, 177, 198)
-enum { LEFT = 248, RIGHT = 313, ETA_Y = 98 };
-
-static const panel_glyph_t *glyph(const panel_face_t *face, unsigned char ch) {
-    int index = ch >= 32 && ch < 128 ? ch - 32 : 0;
-    if (!face->glyphs[index].width) index = '-' - 32;
-    return &face->glyphs[index];
-}
-
-static int line_width(const panel_face_t *face, const char *str, int gap) {
-    int width = 0;
-    for (; *str; ++str) width += glyph(face, *str)->width + (width ? gap : 0);
-    return width;
-}
-
-// y is the top of the capitals. Each glyph includes one extra row on either side.
-static void typeset(const panel_face_t *face, int x, int y, const char *str, int gap, uint16_t ink) {
-    --y;
-    if (y >= g_strip_y1 || y + face->height <= g_strip_y0) return;
-    uint16_t c = (ink >> 8) | (ink << 8);
-    int first = g_strip_y0 > y ? g_strip_y0 - y : 0;
-    int end = y + face->height > g_strip_y1 ? g_strip_y1 - y : face->height;
-    for (; *str; ++str) {
-        const panel_glyph_t *g = glyph(face, *str);
-        const uint8_t *pixels = face->alpha + g->start;
-        for (int j = first; j < end; ++j) {
-            for (int i = 0; i < g->width; ++i) {
-                int k = j * g->width + i;
-                int v = pixels[k / 2];
-                int a = k & 1 ? v & 15 : v >> 4;
-                if (a) put_px(x + i, y + j, blend_be(PANEL_BG, c >> 8, (c >> 3) & 252,
-                                                 (c << 3) & 248, a * 17));
-            }
-        }
-        x += g->width + gap;
-    }
+    draw_tags(f);
 }
 
 static void caption_right(int y, const char *s, uint16_t ink) {
@@ -648,6 +658,15 @@ static void extend(span_t *p, int lo, int hi) {
     if (lo < p->lo) p->lo = lo;
     if (hi > p->hi) p->hi = hi;
 }
+// Include the old and new sprite, projected trail and label in the transfer.
+static void pose_span(span_t *s, int y, const pose_t *p, int ax, int ay) {
+    int x = p->x8 / 8, py = p->y8 / 8;
+    if (y <= py+9 && y+STRIP_H > py-9) extend(s, x-9, x+10);
+    if (y <= (py+1 > ay ? py+1 : ay) && y+STRIP_H > (py < ay ? py : ay))
+        extend(s, x < ax ? x : ax, (x+1 > ax ? x+1 : ax) + 1);
+    if (p->width && y < p->tag_y+12 && y+STRIP_H > p->tag_y)
+        extend(s,p->tag_x,p->tag_x+p->width);
+}
 static span_t beam_span(int y, int u, int v, bool overhead) {
     span_t p = {LCD_W, 0};
     int dy = y + STRIP_H / 2 - SCOPE_CY;
@@ -685,9 +704,11 @@ void display_frame(const frame_t *f, const config_t *cfg, int64_t ms) {
     int u = lroundf(cosf(angle) * 4096), v = lroundf(sinf(angle) * 4096);
     int64_t second = (ms - f->sky.received_ms) / 1000;
     // A live snapshot is immutable until replaced by the network task.
-    bool full = !initialized || f->mode != prev_mode || f->mode == DEMO ||
+    bool changed = f->mode != prev_mode || f->mode == DEMO ||
                 f->sky.received_ms != prev_received || f->sky.count != prev_count ||
                 f->edge_mask != prev_edges || f->focus != prev_focus || f->overhead != prev_overhead;
+    bool full = !initialized || changed;
+    bool motion = update_poses(f,cfg,ms,changed || last_plot < 0);
 #ifdef ESP_PLATFORM
     extern bool copying;
     extern void stream(const void *, int);
@@ -705,6 +726,18 @@ void display_frame(const frame_t *f, const config_t *cfg, int64_t ms) {
         if (initialized) extend(&p, previous[k].lo, previous[k].hi);
         previous[k] = cur;
         if (full) p = (span_t){0, LCD_W};
+        if (!full && motion) {
+            for (int i = 0; i < pose_count; ++i) {
+                const pose_t *a = &prior[i], *b = &poses[i];
+                if (a->x8 == b->x8 && a->y8 == b->y8 && a->tag_x == b->tag_x &&
+                    a->tag_y == b->tag_y && a->width == b->width) continue;
+                float scale = (float)SCOPE_RAD / cfg->range_km;
+                int ax = SCOPE_CX + lroundf(f->sky.planes[i].dx_km*scale);
+                int ay = SCOPE_CY + lroundf(f->sky.planes[i].dy_km*scale);
+                pose_span(&p,y,a,ax,ay);
+                pose_span(&p,y,b,ax,ay);
+            }
+        }
         bool clock = y < 48 && second != prev_second;
         bool eta = y <= ETA_Y + 8 && y + STRIP_H > ETA_Y - 1 && f->eta_seconds != prev_eta;
         if (clock || eta) extend(&p, 240, LCD_W);
