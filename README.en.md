@@ -10,7 +10,7 @@ This preview uses simulated aircraft. The device needs your own receiver or comp
 
 ## Reading the display
 
-The gold aircraft matches the callsign in the sidebar. The nose points along the reported track. Pale blue indicates altitude below 3,000 m. A square indicates unknown track. The sweep takes six seconds.
+The gold aircraft matches the callsign in the sidebar. The nose points along the reported track. Pale blue indicates altitude below 3,000 m. A square indicates unknown track. The sweep takes six seconds. Each aircraft stays selected for 30 seconds even if the feed reorders it. Overhead and countdown alerts take priority. Departed or expired tracks drop out immediately.
 
 Mint arrows point inward and orange arrows point outward at predicted crossings of the square or circular display boundary. Up to four separated markers cover the next 120 seconds, assuming constant track and ground speed above 100 km/h. Inbound alerts require coverage beyond the display. Flights outside the view do not increase the AC count. Turns and delayed reports can change the estimate.
 
@@ -53,7 +53,7 @@ python -m esptool --chip esp32c3 --port PORT write_flash 0x0 yoke-private-BACKUP
 
 For offline setup, extract the [RC3 ZIP](https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc3). Use `python tools/setup.py PORT` for network settings, then `tools/map.html` or `python tools/upload.py PORT file.ymap` for the map. The standalone map UI is in Chinese.
 
-## Panel typography in the local UI1 build
+## Panel typography in the local UI2 build
 
 The sidebar uses a 4-bit subset of [Barlow Semi Condensed](https://github.com/google/fonts/tree/main/ofl/barlowsemicondensed) under the [SIL OFL 1.1](licenses/Barlow-OFL.txt). Seconds next to LIVE show the feed age. Normal builds use the included glyphs. See `tools/panel_font.py` to regenerate them.
 

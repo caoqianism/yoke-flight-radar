@@ -11,8 +11,8 @@ int main(int argc, char **argv) {
     config_t cfg = {0};
     assert(view_decode(&cfg, data, n, pixels));
     display_init(60);
+    frame_t f = {.mode = DEMO};
     for (int ms = 0; ms < 6000; ms += 20) {
-        frame_t f = {.mode = DEMO};
         make_demo(&f.sky, ms, cfg.range_km);
         demo_edges(&f.sky, cfg.range_km, cfg.circle);
         prepare_frame(&f, ms, cfg.alert_km);

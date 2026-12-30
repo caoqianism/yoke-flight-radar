@@ -304,7 +304,8 @@ void app_main(void) {
     for (;;) {
         int64_t start = millis();
         xSemaphoreTake(lock, portMAX_DELAY);
-        frame = state;
+        frame.sky = state.sky;
+        frame.mode = state.mode;
         xSemaphoreGive(lock);
         if (demo) make_demo(&frame.sky, start, cfg.range_km);
         if (demo) demo_edges(&frame.sky, cfg.range_km, cfg.circle);

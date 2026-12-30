@@ -430,5 +430,30 @@ void prepare_frame(frame_t *f, int64_t now, int alert_km) {
         n++;
     }
     s->count = n;
-    f->focus = focus >= 0 ? focus : n ? (int)(now / 5000 % n) : -1;
+    // Track the aircraft, not its distance rank. Refreshes may reorder the list.
+    if (!n) {
+        f->focus = -1;
+        f->focus_key[0] = 0;
+        return;
+    }
+    int current = -1;
+    for (int i = 0; i < n; ++i) {
+        if (!strcmp(s->planes[i].key, f->focus_key)) {
+            current = i;
+            break;
+        }
+    }
+    if (focus < 0) {
+        if (current < 0)
+            focus = 0;
+        else if (now - f->focus_since_ms >= FOCUS_INTERVAL_MS && n > 1)
+            focus = (current + 1) % n;
+        else
+            focus = current;
+    }
+    if (focus != current) {
+        memcpy(f->focus_key, s->planes[focus].key, sizeof f->focus_key);
+        f->focus_since_ms = now;
+    }
+    f->focus = focus;
 }

@@ -18,3 +18,5 @@ sh tests/build.sh tests/edges.c -o build-host/edges
 build-host/edges
 sh tests/build.sh tests/panel.c main/view.c -O2 -lz -o build-host/panel
 build-host/panel
+sh tests/build.sh tests/rotation.c -o build-host/rotation
+build-host/rotation

@@ -59,7 +59,7 @@ python tools/upload.py PORT yoke-45km.ymap
 - **边缘**的薄荷绿箭头朝内，橙色箭头朝外。按最新位置、航迹和地速估算未来 120 秒穿越方形或圆形显示边界的位置，最多显示四个互不拥挤的提示。仅考虑速度超过 100 km/h 的航班。入场预报需要数据源覆盖屏幕外，尚未入场的飞机不计入 AC。转弯或数据延迟会改变结果。
 - **右侧**显示呼号、航线、机型、水平距离、气压高度和地速。没有航线或机型信息时显示占位符。距离单位为 km，高度为 m，速度为 km/h。
 - **T-** 以当前地速和航迹做直线估算，显示距最近点的时间。只提示预计 5 分钟内到达设定提醒范围内的最近点且速度超过 100 km/h 的航班。飞机转弯后结果会变化。
-- **OVERHEAD** 表示水平距离已进入提醒范围（默认 5 km），优先跟踪最近一架。其余时间每 5 秒轮换目标。仅供桌面观赏，不用于导航、避碰或飞行决策。
+- **OVERHEAD** 表示水平距离已进入提醒范围（默认 5 km），优先跟踪最近一架。普通航班每架显示 30 秒。距离排序变化时保持选中同一架，目标离开或失效时立即换班，过顶和倒计时提醒优先。仅供桌面观赏，不用于导航、避碰或飞行决策。
 
 ## 三种使用方式
 
@@ -125,7 +125,7 @@ sh tests/run.sh
 sh tools/preview.sh /path/to/map.ymap
 ```
 
-主机测试需要 C 编译器、zlib 开发头文件与 Python 3，会复用 IDF 自带的 cJSON。生成动图另需 FFmpeg。绘图采用两个 320 × 24 的 RGB565 缓冲区交替 DMA 传输，共 30 KiB。本地 UI1 试验版的右栏使用 [Barlow Semi Condensed](https://github.com/google/fonts/tree/main/ofl/barlowsemicondensed) 字形，随源码附带 [SIL OFL 1.1 许可](licenses/Barlow-OFL.txt)。实时状态旁的秒数表示数据距上次更新的时间。重新生成字形时，按 `tools/panel_font.py` 文件头的说明操作，普通编译无需安装字体。
+主机测试需要 C 编译器、zlib 开发头文件与 Python 3，会复用 IDF 自带的 cJSON。生成动图另需 FFmpeg。绘图采用两个 320 × 24 的 RGB565 缓冲区交替 DMA 传输，共 30 KiB。本地 UI2 试验版的右栏使用 [Barlow Semi Condensed](https://github.com/google/fonts/tree/main/ofl/barlowsemicondensed) 字形，随源码附带 [SIL OFL 1.1 许可](licenses/Barlow-OFL.txt)。实时状态旁的秒数表示数据距上次更新的时间。重新生成字形时，按 `tools/panel_font.py` 文件头的说明操作，普通编译无需安装字体。
 
 仓库只包含航班显示固件、配套工具和模拟数据。正式使用需自备数据源。未包含私人站点、商业数据接口、天气或云中转服务。
 

@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 #define MAX_AIRCRAFT 24
+#define FOCUS_INTERVAL_MS 30000
 #define TRAIL_LEN 12
 #define MAX_FEED (48 * 1024)
 #define NO_ALT (-9999)
@@ -64,6 +65,9 @@ typedef struct {
     int focus, eta_seconds;
     uint32_t edge_mask;
     bool overhead;
+    // Display-owned state, retained when the network replaces the snapshot.
+    char focus_key[13];
+    int64_t focus_since_ms;
 } frame_t;
 
 bool config_parse(const char *json, config_t *cfg);
