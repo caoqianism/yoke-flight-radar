@@ -413,45 +413,99 @@ static void number(int x, int y, const char *s, uint16_t color) {
     }
 }
 
-static void scope(const frame_t *f, int range, int64_t ms, int u, int v) {
+static void scope(const frame_t *f, const config_t *cfg, int64_t ms, int u, int v) {
     const snapshot_t *s = &f->sky;
-    const int cx = SCOPE_CX, cy = SCOPE_CY, r = 100;
+    const int cx = SCOPE_CX, cy = SCOPE_CY, r = 107, range = cfg->range_km;
+    const bool square = !cfg->circle;
     const float scale = (float)r / range;
+    // One byte holds four map pixels. Expand its palette once per boot.
+    static uint16_t lut[256][4];
+    if (!lut[0][0]) {
+        const uint16_t palette[] = {RGB(9, 14, 34), RGB(44, 93, 117), RGB(103, 100, 163),
+                                    RGB(152, 175, 204)};
+        for (int i = 0; i < 256; i++)
+            for (int j = 0; j < 4; j++)
+                lut[i][j] = palette[(i >> (2 * j)) & 3];
+    }
     for (int y = g_strip_y0; y < g_strip_y1; y++) {
         int dy = y - cy;
-        if (abs(dy) > r) continue;
-        int w = (int)sqrtf(r * r - dy * dy);
-        for (int dx = -w; dx <= w; dx++) {
-            int dot = dx * u + dy * v, cross = dx * v - dy * u;
-            int shade = 29 - (dx * dx + dy * dy) / 470;
-            int grid = (dx % 25 == 0 || dy % 25 == 0) ? 13 : 0;
-            if (!dx || !dy) grid = 29;
-            uint16_t color = RGB(4, shade + 15 + grid, shade + 17 + grid);
-            if (dot > 0 && cross >= 0 && cross < dot) {
-                int a = 92 - 92 * cross / dot;
-                color = blend_be(color, f->overhead ? 255 : 66, 255, 172, a * a / 92);
+        if (y < 8 || y > 231 || (!square && abs(dy) > r)) continue;
+        int w = square ? 112 : (int)sqrtf(r * r - dy * dy), last = square ? 111 : w;
+        uint16_t *row = &g_strip_buf[(y - g_strip_y0) * LCD_W + cx];
+        if (cfg->map) {
+            const uint8_t *src = cfg->map + (y - 8) * 56;
+            for (int i = 0; i < 56; i++)
+                memcpy(row - 112 + 4 * i, lut[src[i]], 8);
+            if (!square) {
+                for (int x = -112; x < -w; x++)
+                    row[x] = INK;
+                for (int x = w + 1; x <= 111; x++)
+                    row[x] = INK;
             }
-            put_px(cx + dx, y, color);
+            if (!dy) {
+                for (int x = -w; x <= last; x++)
+                    if (row[x] == lut[0][0]) row[x] = RGB(18, 36, 52);
+            } else if (row[0] == lut[0][0])
+                row[0] = RGB(18, 36, 52);
+        } else {
+            for (int dx = -w; dx <= last; dx++) {
+                int shade = 25 - (dx * dx + dy * dy) / 1060;
+                int grid = (dx % 27 == 0 || dy % 27 == 0) ? 13 : 0;
+                if (!dx || !dy) grid = 29;
+                row[dx] = RGB(4, shade + 15 + grid, shade + 17 + grid);
+            }
+        }
+        int dot = -w * u + dy * v, cross = -w * v - dy * u;
+        for (int dx = -w; dx <= last; dx++, dot += u, cross += v) {
+            if (cross < 0 || cross >= dot) continue;
+            int a = 92 - 92 * cross / dot;
+            row[dx] = blend_be(row[dx], f->overhead ? 255 : 66, 255, 172, a * a / 92);
         }
     }
-    for (int i = 1; i <= 4; i++)
-        draw_circle_alpha(cx, cy, i * 25, 85, 218, 184, i == 4 ? 200 : 102);
-    for (int j = 0; j < 72; j++) {
-        static int8_t ticks[72][2];
-        if (!ticks[j][0] && !ticks[j][1]) {
-            ticks[j][0] = lroundf(104 * cosf(j * .08726646f));
-            ticks[j][1] = lroundf(104 * sinf(j * .08726646f));
+    if (square) {
+        draw_rect(8, 8, 224, 224, RGB(75, 77, 127));
+        for (int i = 1; i <= 4; i++) {
+            int z = (i * 107 + 2) / 4;
+            draw_rect(cx - z, cy - z, z * 2 + 1, z * 2 + 1,
+                      cfg->map ? RGB(42, 46, 79) : RGB(28, 92, 83));
         }
-        int x = ticks[j][0], y = ticks[j][1];
-        if (!(j % 6))
-            draw_line(cx + x, cy + y, cx + x * 100 / 104, cy + y * 100 / 104, MINT);
-        else
-            put_px(cx + x, cy + y, DIM);
+        for (int i = -10; i <= 10; i++) {
+            int tick = (i % 5 == 0) ? 5 : 2;
+            fill_rect(cx + i * 10, 8, 1, tick, DIM);
+            fill_rect(cx + i * 10, 232 - tick, 1, tick, DIM);
+            fill_rect(8, cy + i * 10, tick, 1, DIM);
+            fill_rect(232 - tick, cy + i * 10, tick, 1, DIM);
+        }
+    } else {
+        for (int i = 1; i <= 4; i++)
+            draw_circle_alpha(cx, cy, (107 * i + 2) / 4, 85, 218, 184, i == 4 ? 200 : 102);
+        for (int j = 0; j < 72; j++) {
+            static int8_t ticks[72][2];
+            if (!ticks[j][0] && !ticks[j][1]) {
+                ticks[j][0] = lroundf(111 * cosf(j * .08726646f));
+                ticks[j][1] = lroundf(111 * sinf(j * .08726646f));
+            }
+            int x = ticks[j][0], y = ticks[j][1];
+            if (!(j % 6))
+                draw_line(cx + x, cy + y, cx + x * 107 / 111, cy + y * 107 / 111, MINT);
+            else
+                put_px(cx + x, cy + y, DIM);
+        }
     }
-    draw_line(cx, cy, cx + u * r / 256, cy + v * r / 256, f->overhead ? AMBER : MINT);
+    int den = square ? (abs(u) > abs(v) ? abs(u) : abs(v)) : 256;
+    draw_line(cx, cy, cx + u * (square ? 111 : r) / den, cy + v * (square ? 111 : r) / den,
+              f->overhead ? AMBER : MINT);
     if (f->overhead)
         draw_circle_alpha(cx, cy, 5 + (ms % 1600) / 50, 255, 181, 64, 235 - (ms % 1600) / 7);
     fill_rect(cx - 1, cy - 1, 3, 3, ICE);
+    fill_rect(115, 6, 11, 10, INK);
+    fill_rect(115, 224, 11, 11, INK);
+    fill_rect(6, 115, 10, 11, INK);
+    fill_rect(226, 115, 10, 11, INK);
+    fill_rect(8, 8, 32, 10, INK);
+    fill_rect(200, 8, 32, 10, INK);
+    fill_rect(8, 222, 39, 10, INK);
+    fill_rect(201, 222, 31, 10, INK);
     TEXT(118, 7, "N", ICE);
     TEXT(118, 226, "S", ICE);
     TEXT(8, 117, "W", ICE);
@@ -461,26 +515,59 @@ static void scope(const frame_t *f, int range, int64_t ms, int u, int v) {
     TEXT(9, 9, buf, DIM);
     snprintf(buf, sizeof(buf), "%02d AC", s->count);
     TEXT(202, 9, buf, MINT);
-    TEXT(9, 224, "ASR/01", DIM);
+    TEXT(9, 224, cfg->map ? "MAP ON" : "GRID", DIM);
     TEXT(203, 224, "N UP", DIM);
     for (int k = 0; k <= s->count; k++) {
         bool focus = (k == s->count);
         if ((!focus && k == f->focus) || (focus && f->focus < 0)) continue;
         const aircraft_t *a = &s->planes[focus ? f->focus : k];
         int px = cx + lroundf(a->dx_km * scale), py = cy + lroundf(a->dy_km * scale);
+        if (px < 15) px = 15;
+        if (px > 224) px = 224;
+        if (py < 15) py = 15;
+        if (py > 224) py = 224;
         uint16_t c = focus ? AMBER : (a->alt_m != NO_ALT && a->alt_m < 3000 ? RGB(255, 151, 100) : ICE);
-        draw_fading_trail(a, range * SCOPE_RAD / r, focus ? 255 : 84, focus ? 192 : 246,
-                          focus ? 53 : 198, 40, 220);
+        if (!cfg->hide_trail)
+            draw_fading_trail(a, (float)range, focus ? 255 : 84, focus ? 192 : 246, focus ? 53 : 198,
+                              40, 220);
         if (a->hdg < 0)
             draw_rect(px - 2, py - 2, 5, 5, c);
         else if (focus)
             draw_hero_jet(px, py, a->hdg, c);
         else
             draw_mini_chevron(px, py, a->hdg, c);
-        if (focus) {
+        if (focus && py + 24 >= g_strip_y0 && py - 24 < g_strip_y1) {
             int w = strlen(a->callsign) * 6 + 6, x = px + 13;
             if (x + w > 232) x = px - w - 13;
-            int y = py - 5;
+            int y = py < 25 ? py + 10 : py > 214 ? py - 20 : py - 5;
+            // Prefer a callout that does not cover a place name or a second aircraft.
+            int best = 100000;
+            for (int h = 0; h < 2; h++)
+                for (int vpos = -1; vpos <= 1; vpos++) {
+                    int xx = h ? px - w - 13 : px + 13, yy = py - 5 + vpos * 14;
+                    if (xx < 8 || xx + w > 232 || yy < 18 || yy + 11 > 222) continue;
+                    int cost = h + abs(vpos) * 4;
+                    for (int j = 0; j < s->count; j++) {
+                        if (j == f->focus) continue;
+                        int ax = cx + lroundf(s->planes[j].dx_km * scale),
+                            ay = cy + lroundf(s->planes[j].dy_km * scale);
+                        if (ax >= xx - 5 && ax <= xx + w + 5 && ay >= yy - 5 && ay <= yy + 16)
+                            cost += 1000;
+                    }
+                    if (cfg->map)
+                        for (int ty = yy; ty < yy + 11; ty += 2)
+                            for (int tx = xx; tx < xx + w; tx += 2) {
+                                int k = (ty - 8) * 224 + tx - 8;
+                                if (((cfg->map[k / 4] >> ((k % 4) * 2)) & 3) == 3) cost += 3;
+                            }
+                    if (cost < best) {
+                        best = cost;
+                        x = xx;
+                        y = yy;
+                    }
+                }
+            if (abs(y + 5 - py) > 6)
+                draw_line(px + (x < px ? -8 : 8), py, x < px ? x + w - 1 : x, y + 5, AMBER);
             fill_rect(x, y, w, 11, AMBER);
             TEXT(x + 3, y + 2, a->callsign, INK);
         }
@@ -563,12 +650,15 @@ void display_frame(const frame_t *f, const config_t *cfg, int64_t ms) {
         g_strip_y1 = y + STRIP_H;
         g_strip_buf = g_strip_bufs[(y / STRIP_H) % 2];
         fill_rect(0, y, LCD_W, STRIP_H, INK);
-        scope(f, cfg->range_km, ms, u, v);
+        scope(f, cfg, ms, u, v);
         panel(f, cfg, ms);
 #ifdef ESP_PLATFORM
         if (y)
             ESP_ERROR_CHECK(xSemaphoreTake(g_dma_done_sem, pdMS_TO_TICKS(500)) ? ESP_OK
                                                                                : ESP_ERR_TIMEOUT);
+        extern bool copying;
+        extern void stream(const void *, int);
+        if (copying) stream(g_strip_buf, LCD_W * STRIP_H * 2);
         ESP_ERROR_CHECK(esp_lcd_panel_draw_bitmap(g_panel, 0, y, LCD_W, g_strip_y1, g_strip_buf));
 #else
         fwrite(g_strip_buf, sizeof(uint16_t), LCD_W * STRIP_H, stdout);

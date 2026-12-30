@@ -10,3 +10,5 @@ managed_components/
 *.local
 __pycache__/
 .DS_Store
+*.ymap
+*.rgb565

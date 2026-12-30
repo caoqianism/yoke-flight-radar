@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Yoke · 雷达显示设置</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b101b;color:#edf5ff;font:15px/1.6 system-ui,sans-serif}main{max-width:1060px;margin:1vh auto;padding:20px}header,aside,section,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}header{border-bottom:1px solid #293447;padding-bottom:20px}b,small{font:600 12px ui-monospace,monospace;letter-spacing:1.6px;color:#79ebc3}header b{font-size:15px}em{font:13px system-ui;color:#ffc869;background:#332915;padding:5px 10px;border-radius:6px}h1{font-size:28px;margin:28px 0 0}p{color:#9aaac0;margin:5px 0 19px;font-size:14px}article{display:grid;grid-template-columns:1.35fr 1fr;gap:28px;margin:28px 0}figure{margin:0;align-self:start}canvas{width:100%;display:block;border-radius:12px;background:#060a13;border:9px solid #202b3d;box-shadow:0 0 0 1px #46536a,0 16px 30px #02040a8c;image-rendering:pixelated}figcaption{margin:18px 0;font-size:13px;color:#8d9ab3}section{align-items:stretch;flex-direction:column;gap:9px}h3{margin:3px 0 0;font-size:14px}nav{gap:5px}button,select{background:#182338;color:#c4d1e6;font:inherit;padding:9px 8px;border:1px solid #314159;border-radius:7px;flex:1;cursor:pointer}button[aria-pressed=true]{background:#123b36;color:#93ffdb;border-color:#52bda4}button:hover{border-color:white}input{accent-color:#82f6cb;width:17px;height:17px}label{display:flex;align-items:center;gap:6px}aside{gap:4px;margin:6px 0;flex-wrap:wrap;font-size:14px}output{border-left:3px solid #65d7b7;background:#112531;padding:11px 13px;color:#cde7e6;font-size:14px}output.miss{border-color:#eebd60;background:#30271c;color:#ffdc94}details{border-top:1px solid #293447;padding:16px 0;color:#c2cfe4}summary{cursor:pointer}pre{white-space:pre-wrap;font-size:13px;color:#a8ebd4}.go{background:#ffce74;color:#241b0b;font-weight:650}footer{color:#96a8bc;font-size:13px}@media(max-width:750px){main{margin:0 auto;max-width:520px}article{grid-template-columns:1fr;gap:0;margin:14px 0}h1{margin:12px 0 0;font-size:23px}section{gap:6px}figure{position:sticky;top:0;background:#0b101b;padding-top:5px;z-index:1}canvas{max-height:35vh;width:auto;max-width:100%;margin:auto}figcaption{text-align:center;margin:8px 0}}
+</style>
+<style>
+input[type=number],input[type=file]{height:auto;width:100%;max-width:100%;background:#101a2a;color:#f0f5ff;border:1px solid #33455d;border-radius:6px;padding:9px;font:14px monospace}input[type=file]{font:12px system-ui}section{min-width:0}nav label{flex:1;display:block;font-size:13px;color:#9fb0c8}aside{margin:0;font-size:13px}#locate{font-size:13px;padding:4px 9px;flex:none}output{font-size:13px}figcaption{margin:10px 0}button:disabled{opacity:.5;cursor:default}#status{color:#ffcb6d;white-space:pre-line}#write{flex:1.7}p{margin:6px 0}a{color:#91e5d7}
+@media(min-width:751px){figure{position:sticky;top:22px}}@media(max-width:750px){canvas{width:100%;max-height:none}figure{position:static}}
+</style>
+<main>
+<header><b>✈ YOKE / FLIGHT RADAR</b><em>RC2 · 本地制图</em></header>
+<h1>选择观测空域</h1>
+<p>先用 setup.py 接入航班数据，或直接在演示模式下试用地图。写入后 Yoke 会重启。</p>
+<article>
+<figure><canvas width="640" height="480" aria-label="模拟雷达预览"></canvas>
+<figcaption id="cap">载入离线图层…</figcaption>
+<p id="status" role="status"></p>
+</figure>
+<section>
+<h3>雷达样式</h3><nav id="shape"><button>经典方屏</button><button>圆形雷达</button></nav>
+<aside><h3>观测中心 · WGS84</h3><button id="locate">使用当前位置</button></aside>
+<nav><label>纬度 °N<input id="lat" type="number" min="-90" max="90" step="any" placeholder="−90 … 90" required></label>
+<label>经度 °E<input id="lon" type="number" min="-180" max="180" step="any" placeholder="−180 … 180" required></label></nav>
+<h3>中心到最外刻度</h3><nav id="range"><button>25 km</button><button>45 km</button><button>90 km</button><button>120 km</button></nav>
+<aside><label><input type="checkbox" id="map" checked>底图</label><label><input type="checkbox" id="roads" checked>主干道</label><label><input type="checkbox" id="trail" checked>尾迹</label><label><input type="checkbox" id="alert" checked>过顶提醒</label>
+<select id="radius" aria-label="过顶范围"><option>3 km</option><option selected>5 km</option><option>8 km</option></select></aside>
+<details><summary>叠加本地 GeoJSON · 可选</summary>
+<p>选择 WGS84 区县边界、河流或地名文件。可同时选多个文件，所有数据只在电脑上处理。</p>
+<input type="file" id="geo" accept=".json,.geojson" multiple><p id="loaded"></p><button id="clear">移除本地图层</button></details>
+<output id="message" aria-live="polite">输入坐标后自动制图</output>
+<nav><button class="go" id="write" disabled>写入 Yoke</button><button id="download" disabled>导出地图包</button></nav>
+<p>电脑 Chrome 或 Edge 可通过 USB 写入。也可导出后运行 <code>python tools/upload.py PORT 文件.ymap</code>。地图包包含所选坐标，请妥善保管。</p>
+</section></article>
+<footer>模拟航班仅用于预览。底图来自 <a href="https://www.naturalearthdata.com/" rel="noopener" target="_blank">Natural Earth</a> 1:10m 与自选图层。仅供观赏，地理细节可能不完整。</footer>
+</main>
+<script src="atlas.js"></script>
+<script src="map.js"></script>
+<script src="connect.js"></script>
+</html>

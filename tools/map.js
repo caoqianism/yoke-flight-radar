@@ -1,0 +1,219 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const ranges = [25,45,90,120], colors = ['#0a1125','#2c5d75','#6764a3','#98afcc'];
+const c = document.querySelector('canvas').getContext('2d');
+const layer = document.createElement('canvas');
+layer.width=layer.height=224;
+const g=layer.getContext('2d',{willReadFrequently:true});
+let atlas, local=[], circle=false, km=45, ready=false, revision=0, packet=null, busy=false;
+let viewMap=false, geoRevision=0;
+const rad=Math.PI/180;
+const {sin,cos,atan2,hypot}=Math;
+
+async function transform(bytes,stream){
+  const body=new Blob([bytes]).stream().pipeThrough(stream);
+  return new Uint8Array(await new Response(body).arrayBuffer());
+}
+function crc32(bytes){
+  let crc=-1;
+  for(const byte of bytes){
+    crc^=byte;
+    for(let k=0;k<8;k++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+  }
+  return (~crc)>>>0;
+}
+function project(lat,lon,radius){
+  const a=lat*rad;
+  return (lng,latitude)=>{
+    const b=latitude*rad,dl=(lng-lon)*rad;
+    const x=cos(b)*sin(dl),y=cos(a)*sin(b)-sin(a)*cos(b)*cos(dl);
+    const d=hypot(x,y),z=sin(a)*sin(b)+cos(a)*cos(b)*cos(dl);
+    const k=d?6371*atan2(d,z)/d*107/radius:0;
+    return [112+x*k,112-y*k];
+  };
+}
+
+function drawMap(lat,lon){
+  const xy=project(lat,lon,km);
+  const dy=km/100,dx=Math.min(180,dy/Math.max(.0001,cos(Math.min(90,Math.abs(lat)+dy)*rad)));
+  const names=[];
+  function path(points,level,flat=false){
+    g.beginPath();
+    let prev=null;
+    for(let i=0;i<points.length;i+=flat?2:1){
+      const pt=flat?[points[i]/1000,points[i+1]/1000]:points[i];
+      if(!Array.isArray(pt)||!Number.isFinite(pt[0])||!Number.isFinite(pt[1]))continue;
+      const [x,y]=xy(...pt);
+      if(!prev || Math.abs(x-prev[0])>2000 || Math.abs(y-prev[1])>2000)g.moveTo(x,y);
+      else g.lineTo(x,y);
+      prev=[x,y];
+    }
+    g.lineWidth=level===0?0.95:level===1?1.35:1.15;
+    g.strokeStyle=level===0?'#484848':level===1?'#555':'#aaa';g.stroke();
+  }
+  function name(text,point){
+    if(!text || !Array.isArray(point) || !point.slice(0,2).every(Number.isFinite))return;
+    const [x,y]=xy(...point);
+    if(x>6 && x<218 && y>9 && y<215 && (!circle || hypot(x-112,y-112)<91))
+      names.push([String(text).replace(/(.{2,})[市县区]$/,'$1').slice(0,14),x,y]);
+  }
+  g.fillStyle='#000';g.fillRect(0,0,224,224);
+  if(atlas){
+    for(const [level,left,bottom,right,top,pts] of atlas[0]){
+      if(level===0 && !$('roads').checked)continue;
+      if(bottom>(lat+dy)*1000 || top<(lat-dy)*1000)continue;
+      if(![lon,lon-360,lon+360].some(l=>left<=(l+dx)*1000 && right>=(l-dx)*1000))continue;
+      path(pts,level,true);
+    }
+  }
+  function geometry(geom){
+    if(!geom)return;
+    const pts=geom.coordinates;
+    switch(geom.type){
+      case 'LineString':path(pts,2);break;
+      case 'MultiLineString':case 'Polygon':for(const p of pts)path(p,2);break;
+      case 'MultiPolygon':for(const poly of pts)for(const p of poly)path(p,2);break;
+      case 'GeometryCollection':geom.geometries.forEach(geometry);break;
+    }
+  }
+  for(const f of local){
+    geometry(f.geometry);
+    const props=f.properties||{};
+    name(props.name||props.NAME,f.geometry?.type==='Point'?f.geometry.coordinates:props.center||props.centroid);
+  }
+  names.sort((a,b)=>hypot(a[1]-112,a[2]-112)-hypot(b[1]-112,b[2]-112));
+  if(atlas)for(const [label,x,y] of atlas[1])name(label,[x,y]);
+  g.textAlign='center';g.textBaseline='middle';g.font='600 11px system-ui, sans-serif';
+  let occupied=[[112,112,7]];
+  for(const [label,x,py] of names){
+    const y=(Math.abs(x-112)<24 && Math.abs(py-112)<16)?(py<112?92:132):py;
+    const half=Math.ceil(g.measureText(label).width/2)+2;
+    if(occupied.length>11 || x<half+4 || x>220-half || y<15 || y>209 ||
+       occupied.some(([a,b,w])=>Math.abs(x-a)<half+w+4 && Math.abs(y-b)<16))continue;
+    occupied.push([x,y,half]);g.fillStyle='#000';g.fillRect(x-half,y-7,2*half,14);
+    g.fillStyle='#fff';g.fillText(label,x,y);
+  }
+  const image=g.getImageData(0,0,224,224), data=image.data;
+  const packed=new Uint8Array(224*224/4);
+  const rgb=colors.map(s=>s.slice(1).match(/../g).map(n=>parseInt(n,16)));
+  let count=0;
+  for(let i=0;i<224*224;i++){
+    const l=data[i*4],level=l>=186?3:l>=99?2:l>=32?1:0;
+    if(level)count++;
+    packed[i>>2]|=level<<((i&3)*2);
+    data.set(rgb[level],i*4);
+  }
+  g.putImageData(image,0,0);
+  return count?packed:null;
+}
+
+function valid(id){
+  return $(id).value!=='' && $(id).checkValidity() && Number.isFinite($(id).valueAsNumber);
+}
+function buttons(){
+  $('write').disabled=$('download').disabled=busy||!packet;
+}
+function update(){
+  const rev=++revision;
+  packet=null;viewMap=false;buttons();
+  $('radius').disabled=!$('alert').checked;
+  $('status').textContent='';
+  for(const id of ['shape','range'])Array.from($(id).children).forEach((b,i)=>{
+    b.setAttribute('aria-pressed',id==='shape'?i===Number(circle):km===ranges[i]);
+    b.onclick=()=>{if(id==='shape')circle=!!i;else km=ranges[i];update()};
+  });
+  $('cap').textContent='模拟航班  /  '+(circle?'圆形雷达':'经典方屏')+'  /  '+km+' km';
+  $('message').className='';
+  if(!ready){$('message').textContent='正在读取离线地图…';return}
+  if(!valid('lat')||!valid('lon')){
+    $('message').textContent='输入有效纬度与经度，或使用当前位置。';return;
+  }
+  $('message').textContent='正在生成地图包…';
+  setTimeout(()=>{if(rev===revision)generate(rev).catch(err=>{
+    if(rev===revision)$('message').textContent='无法生成，请检查浏览器和地图内容。'+err.message;
+  })},120);
+}
+async function generate(rev){
+  const lat=Math.round($('lat').valueAsNumber*1e6),lon=Math.round($('lon').valueAsNumber*1e6);
+  const want=$('map').checked;
+  const raw=want?drawMap(lat/1e6,lon/1e6):null;
+  const data=raw?await transform(raw,new CompressionStream('deflate')):new Uint8Array();
+  if(rev!==revision)return;
+  if(data.length>5580){
+    if($('roads').checked){$('roads').checked=false;update();$('status').textContent='地图过密，已关闭主干道图层。';return}
+    $('message').textContent='图层太密，请减少导入文件或关闭底图。';return
+  }
+  viewMap=!!raw;
+  const bytes=new Uint8Array(20+data.length),v=new DataView(bytes.buffer);
+  bytes.set([89,75,48,50]);
+  v.setInt32(4,lat,true);v.setInt32(8,lon,true);bytes[12]=km;
+  bytes[13]=Number(circle)+($('trail').checked?0:2)+(viewMap?4:0);
+  bytes[14]=$('alert').checked?parseInt($('radius').value,10):0;
+  bytes.set(data,16);
+  v.setUint32(bytes.length-4,crc32(bytes.subarray(0,-4)),true);
+  packet=bytes;buttons();
+  $('message').className=want&&!raw?'miss':'';
+  $('message').textContent=(raw?'已生成 '+km+' km 底图。':want?'此处缺少匹配图层，已改用网格。可导入本地 GeoJSON。':'已关闭地图，使用网格。')+
+       ' 写入量 '+bytes.length+' B。'+(!atlas?' 未加载 atlas.js。':'');
+}
+$('geo').onchange=async()=>{
+  const current=++geoRevision;
+  try{
+    const features=[];
+    for(const f of $('geo').files){
+      const obj=JSON.parse(await f.text());
+      if(obj.type==='FeatureCollection')for(const x of obj.features)features.push(x);
+      else if(obj.type==='Feature')features.push(obj);
+      else if(obj.coordinates)features.push({geometry:obj});
+      else throw Error('格式不支持');
+    }
+    if(current!==geoRevision)return;
+    local=features;$('loaded').textContent='已读取 '+local.length+' 个要素';update();
+  }catch(e){$('loaded').textContent='文件无效，未替换原图层。'}
+};
+$('clear').onclick=()=>{geoRevision++;local=[];$('geo').value='';$('loaded').textContent='';update()};
+$('locate').onclick=()=>{
+  if(!navigator.geolocation){$('status').textContent='无法使用定位，请输入坐标。';return}
+  navigator.geolocation.getCurrentPosition(({coords})=>{
+    $('lat').value=coords.latitude.toFixed(6);$('lon').value=coords.longitude.toFixed(6);update();
+  },()=>{$('status').textContent='定位未成功。可直接输入经纬度。'},{timeout:12000});
+};
+for(const id of ['lat','lon','trail','map','alert','radius','roads'])$(id).oninput=update;
+$('download').onclick=()=>{
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([packet]));
+  link.download='yoke-'+km+'km.ymap';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+async function init(){
+  update();
+  try{
+    if(window.atlasData){
+      const data=Uint8Array.from(atob(window.atlasData),x=>x.charCodeAt(0));
+      window.atlasData=null;
+      atlas=JSON.parse(new TextDecoder().decode(await transform(data,new DecompressionStream('gzip'))));
+    }
+  }finally{ready=true;update()}
+}
+init();
+function rect(x,y,w,h,col){c.fillStyle=col;c.fillRect(x,y,w,h)}
+function txt(text,x,y,size,col='#b6f7dc'){c.fillStyle=col;c.font='bold '+size+'px monospace';c.fillText(text,x,y)}
+function line(x,y,X,Y,col){c.strokeStyle=col;c.lineWidth=.65;c.beginPath();c.moveTo(x,y);c.lineTo(X,Y);c.stroke()}
+function paint(t){
+ c.setTransform(2,0,0,2,0,0);rect(0,0,320,240,'#070b18');c.save();c.beginPath();if(circle)c.arc(120,120,110,0,Math.PI*2);else c.rect(8,8,224,224);c.clip();rect(8,8,224,224,'#042b29');
+ if(viewMap){c.imageSmoothingEnabled=false;c.drawImage(layer,8,8,224,224);}
+ {c.strokeStyle=viewMap?'#2a2e4f':'#387868';c.lineWidth=.55;for(let r of [27,54,81,110]){c.beginPath();if(circle)c.arc(120,120,r,0,Math.PI*2);else c.rect(120-r,120-r,2*r,2*r);c.stroke()}line(8,120,232,120,'#34746c');line(120,8,120,232,'#34746c')}
+ let ang=t/950;for(let i=1;i<=36;i++){c.fillStyle='rgba(82,248,179,'+(.27*(1-i/36)**2)+')';c.beginPath();c.moveTo(120,120);c.arc(120,120,162,ang-i*.023,ang-(i-1)*.023);c.fill()}
+ line(120,120,120+162*Math.cos(ang),120+162*Math.sin(ang),'#8dffce');rect(119,119,3,3,'#fefdf2');
+ let step=km/45,dx=-13+2*Math.sin(t/7000),dy=-14+4*Math.sin(t/7000);
+ for(let [a,b,h,focus] of [[-28,22,.82],[22,-9,1.5],[10,25,2.9],[dx,dy,2.6,true]]){
+ let x=120+a*107/km,y=120+b*107/km;c.save();c.translate(x,y);c.rotate(h);
+ if($('trail').checked)line(0,0,0,24/step,'#9afadd88');
+ c.rotate(-Math.PI/2);txt('✈︎',-6,5,14,focus?'#ffce74':'#b2ffdb');c.restore();
+ if(focus){rect(x+10,y-6,43,11,'#ffcc70');txt('DEMO01',x+13,y+2,9,'#1c160d')}}
+ c.restore();txt('N',117,17,9);txt('S',117,229,9);txt('W',10,123,9);txt('E',223,123,9);txt(km+'K',10,18,8,'#91a0cc');
+ rect(240,0,80,240,'#101a2a');txt('● DEMO',249,20,10,'#ffc96d');txt('15:39',249,43,19,'#edf8ff');txt('AAA - BBB',249,65,10);line(249,74,311,74,'#668196');txt('DEMO01',249,94,14,'#ffc96d');txt('A321',249,110,10);
+ txt('DIST KM',249,132,9,'#8ea7be');txt(Math.hypot(dx,dy).toFixed(1),249,154,19,'#ffcc70');txt('ALT M',249,172,9,'#8ea7be');txt('3040',249,194,19,'#edf8ff');txt($('alert').checked?'ALERT '+parseInt($('radius').value)+'KM':'ALERT OFF',249,222,10);
+ setTimeout(()=>requestAnimationFrame(paint),50)
+}
+
+requestAnimationFrame(paint);

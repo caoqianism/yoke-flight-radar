@@ -15,15 +15,36 @@
 #include "nvs.h"
 
 #define ONLINE BIT0
+#include "esp_netif_sntp.h"
+#include "esp_crt_bundle.h"
+#include "wifi_slots.h"
+#include <stdio.h>
+#include <time.h>
+#include <math.h>
+#include "view.h"
+#include <inttypes.h>
 #define CONFIG_BYTES 768
+static nvs_handle_t store;
+static bool storage_ok;
+static uint32_t view_crc;
+static volatile int diagnostic, fetches;
+static int fps;
+bool copying;
+static config_t cfg = {.range_km = 45, .brightness = 65, .alert_km = 5};
+void stream(const void *data, int n) {
+    const char *p = data;
+    while (n > 0) {
+        int count = usb_serial_jtag_write_bytes(p, n > 512 ? 512 : n, pdMS_TO_TICKS(300));
+        if (count <= 0) break;
+        p += count;
+        n -= count;
+    }
+}
 
-static config_t cfg = {.range_km = 45, .brightness = 65};
 static SemaphoreHandle_t lock;
 static EventGroupHandle_t wifi_events;
 static frame_t state, frame;
 static snapshot_t next;
-static nvs_handle_t store;
-static bool storage_ok;
 static int64_t millis(void) { return esp_timer_get_time() / 1000; }
 
 static void set_mode(mode_t_radar mode) {
@@ -36,44 +57,71 @@ static void set_mode(mode_t_radar mode) {
 static bool save_config(const char *line) {
     if (!storage_ok) return false;
     if (!strcmp(line, "RESET")) {
-        esp_err_t e = nvs_erase_key(store, "settings");
+        esp_err_t e = nvs_erase_key(store, "view");
+        if (e != ESP_OK && e != ESP_ERR_NVS_NOT_FOUND) return false;
+        e = nvs_erase_key(store, "settings");
         if (e != ESP_OK && e != ESP_ERR_NVS_NOT_FOUND) return false;
     } else {
         config_t check;
         if (strncmp(line, "SET ", 4) || !config_parse(line + 4, &check)) return false;
+        esp_err_t e = nvs_erase_key(store, "view");
+        if (e != ESP_OK && e != ESP_ERR_NVS_NOT_FOUND) return false;
         if (nvs_set_str(store, "settings", line + 4) != ESP_OK) return false;
     }
     return nvs_commit(store) == ESP_OK;
 }
 
-static void usb_task(void *arg) {
-    usb_serial_jtag_driver_config_t usb = {.rx_buffer_size = 1024, .tx_buffer_size = 256};
-    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb));
-    char line[CONFIG_BYTES + 4];
-    size_t n = 0;
-    bool invalid = false;
-    for (;;) {
-        uint8_t ch;
-        if (usb_serial_jtag_read_bytes(&ch, 1, pdMS_TO_TICKS(500)) != 1) continue;
-        if (ch == '\r') continue;
-        if (ch != '\n') {
-            if (n + 1 >= sizeof(line) || !ch)
+static int command(void) {
+    static char line[CONFIG_BYTES + 4];
+    static unsigned pos;
+    static bool invalid;
+    uint8_t buf[128];
+    int count = usb_serial_jtag_read_bytes(buf, sizeof(buf), 0);
+    for (int i = 0; i < count; i++) {
+        if (buf[i] == '\r') continue;
+        if (buf[i] != '\n') {
+            if (pos >= sizeof(line) - 1 || buf[i] == 0)
                 invalid = true;
             else
-                line[n++] = ch;
+                line[pos++] = buf[i];
             continue;
         }
-        line[n] = 0;
-        bool ok = !invalid && save_config(line);
-        const char *reply = ok ? "YOKE OK\n" : "YOKE ERROR\n";
-        usb_serial_jtag_write_bytes(reply, strlen(reply), pdMS_TO_TICKS(500));
-        if (ok) {
+        line[pos] = 0;
+        pos = 0;
+        if (invalid) {
+            invalid = false;
+            continue;
+        }
+        if (!line[0]) continue;
+        if (!strcmp(line, "FLT?")) return 1;
+        if (!strcmp(line, "FLT FRAME")) return 2;
+        char reply[144];
+        bool restart = false;
+        if (!strcmp(line, "VIEW?")) {
+            snprintf(reply, sizeof(reply),
+                     "VIEW %08" PRIx32 " range=%d style=%s map=%d trails=%d alert=%d mode=%d", view_crc,
+                     cfg.range_km, cfg.circle ? "circle" : "square", cfg.map != NULL, !cfg.hide_trail,
+                     cfg.alert_km, state.mode);
+        } else if (!strcmp(line, "RESET") || !strncmp(line, "SET ", 4)) {
+            restart = save_config(line);
+            strcpy(reply, restart ? "YOKE OK" : "YOKE ERROR");
+            memset(line, 0, sizeof(line));
+        } else if (!strcmp(line, "COMMIT") || !strncmp(line, "HEX ", 4) ||
+                   !strncmp(line, "BEGIN ", 6)) {
+            if (!storage_ok)
+                strcpy(reply, "ERR storage");
+            else
+                restart = view_receive(store, line, reply, sizeof(reply));
+        } else
+            continue;
+        stream(reply, strlen(reply));
+        stream("\n", 1);
+        if (restart) {
             vTaskDelay(pdMS_TO_TICKS(500));
             esp_restart();
         }
-        n = 0;
-        invalid = false;
     }
+    return 0;
 }
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t event, void *data) {
@@ -97,28 +145,32 @@ static void connect_wifi(void) {
     ESP_ERROR_CHECK(
         esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, wifi_event, NULL));
     ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL));
-    wifi_config_t sta = {0};
-    memcpy(sta.sta.ssid, cfg.ssid, strlen(cfg.ssid));
-    memcpy(sta.sta.password, cfg.password, strlen(cfg.password));
-    sta.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta));
     ESP_ERROR_CHECK(esp_wifi_start());
+    if (strncmp(cfg.url, "https://", 8)) return;
+    esp_sntp_config_t ntp = ESP_NETIF_SNTP_DEFAULT_CONFIG("ntp.aliyun.com");
+    ntp.start = false;
+    ESP_ERROR_CHECK(esp_netif_sntp_init(&ntp));
 }
 
 static mode_t_radar fetch_snapshot(void) {
-    esp_http_client_config_t options = {.url = cfg.url,
-                                        .timeout_ms = 3500,
-                                        .disable_auto_redirect = true,
-                                        .buffer_size = 1024,
-                                        .buffer_size_tx = 512};
+    esp_http_client_config_t options = {
+        .url = cfg.url,
+        .timeout_ms = 9000,
+        .crt_bundle_attach = !strncmp(cfg.url, "https://", 8) ? esp_crt_bundle_attach : NULL,
+        .disable_auto_redirect = true,
+        .buffer_size = 1024,
+        .buffer_size_tx = 512};
     esp_http_client_handle_t h = esp_http_client_init(&options);
     if (!h) return BAD_FEED;
     mode_t_radar result = BAD_FEED;
     char *body = NULL;
-    if (esp_http_client_open(h, 0) != ESP_OK) goto done;
+    diagnostic = esp_http_client_open(h, 0);
+    if (diagnostic != ESP_OK) goto done;
     int64_t size = esp_http_client_fetch_headers(h);
-    if (size < 0 || esp_http_client_get_status_code(h) != 200) goto done;
+    diagnostic = esp_http_client_get_status_code(h);
+    if (size < 0 || diagnostic != 200) goto done;
     if (size > MAX_FEED) {
         result = TOO_LARGE;
         goto done;
@@ -150,76 +202,132 @@ done:
 
 static void network_task(void *arg) {
     connect_wifi();
+
+    int slot = 0, failures = 0;
+    bool tls = !strncmp(cfg.url, "https://", 8);
     double previous = 0;
-    int failures = 0, unchanged = 0;
     for (;;) {
         if (!(xEventGroupGetBits(wifi_events) & ONLINE)) {
             set_mode(CONNECTING);
-            previous = 0;
+            wifi_slot_t *sl = &g_slots[slot];
+            wifi_config_t wc = {0};
+            memcpy(wc.sta.ssid, sl->ssid, strnlen(sl->ssid, sizeof wc.sta.ssid));
+            memcpy(wc.sta.password, sl->pwd, strnlen(sl->pwd, sizeof wc.sta.password));
+            wc.sta.threshold.authmode = sl->pwd[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+            esp_wifi_set_config(WIFI_IF_STA, &wc);
             esp_wifi_connect();
-            if (!(xEventGroupWaitBits(wifi_events, ONLINE, pdFALSE, pdFALSE, pdMS_TO_TICKS(10000)) &
-                  ONLINE))
+            if (!(xEventGroupWaitBits(wifi_events, ONLINE, pdFALSE, pdFALSE, pdMS_TO_TICKS(12000)) &
+                  ONLINE)) {
+                esp_wifi_disconnect();
+                slot = (slot + 1) % g_slot_count;
                 continue;
+            }
             set_mode(WAITING);
+            previous = 0;
+            if (tls) esp_netif_sntp_start();
+        }
+        if (tls) {
+            if (time(NULL) <= 1735689600) {
+                vTaskDelay(pdMS_TO_TICKS(500));
+                continue;
+            }
         }
         mode_t_radar result = fetch_snapshot();
+        fetches++;
         if (!(xEventGroupGetBits(wifi_events) & ONLINE)) continue;
+        int64_t now = millis();
+        int64_t age = tls && result == LIVE ? ((int64_t)time(NULL) - (int64_t)next.epoch) * 1000 : 0;
+        if (result == LIVE && (age < -5000 || age >= (next.relative ? 75000 : EXPIRE_MS)))
+            result = STALE;
+        xSemaphoreTake(lock, portMAX_DELAY);
         if (result == LIVE) {
             failures = 0;
-            // A static file is not a live feed. Require two advancing snapshots.
-            if (next.epoch != previous) unchanged = 0;
-            if (previous == 0 || next.epoch < previous)
-                set_mode(WAITING);
-            else if (next.epoch > previous) {
-                next.received_ms = millis();
-                xSemaphoreTake(lock, portMAX_DELAY);
-                if (state.mode == LIVE && next.received_ms - state.sky.received_ms < EXPIRE_MS)
-                    remember_trails(&next, &state.sky);
-                state.sky = next;
+            if (!tls && (!previous || next.epoch < previous)) {
+                state.mode = WAITING;
+                state.sky.epoch = 0;
+                state.sky.count = 0;
+                state.sky.received_ms = now;
+            } else if (next.epoch > previous) {
                 state.mode = LIVE;
-                xSemaphoreGive(lock);
-            } else if (++unchanged == 5)
-                set_mode(STALE);
+                next.received_ms = now - (age > 0 ? age : 0);
+                remember_trails(&next, &state.sky);
+                state.sky = next;
+            } else if (state.mode == WAITING &&
+                       now - state.sky.received_ms >= (next.relative ? 75000 : EXPIRE_MS))
+                state.mode = STALE;
             previous = next.epoch;
         } else {
-            set_mode(result);
-            previous = 0;
-            if (failures < 3) failures++;
+            if (++failures > 1 || state.mode != LIVE || result == STALE) {
+                state.mode = result;
+                previous = 0;
+            }
         }
-        vTaskDelay(pdMS_TO_TICKS(4000 << failures));
+        xSemaphoreGive(lock);
+        vTaskDelay(pdMS_TO_TICKS(failures > 4 ? 20000 : (tls ? 8000 : 4000)));
     }
 }
 
 void app_main(void) {
     lock = xSemaphoreCreateMutex();
     ESP_ERROR_CHECK(lock ? ESP_OK : ESP_ERR_NO_MEM);
+    usb_serial_jtag_driver_config_t usb = {.rx_buffer_size = 1536, .tx_buffer_size = 2048};
+    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb));
     storage_ok = nvs_flash_init() == ESP_OK && nvs_open("yoke_flight", NVS_READWRITE, &store) == ESP_OK;
     state.mode = STORAGE_ERROR;
     if (storage_ok) {
         char json[CONFIG_BYTES];
         size_t len = sizeof(json);
-        esp_err_t e = nvs_get_str(store, "settings", json, &len);
-        if (e == ESP_ERR_NVS_NOT_FOUND)
+        esp_err_t err = nvs_get_str(store, "settings", json, &len);
+        if (err == ESP_ERR_NVS_NOT_FOUND)
             state.mode = DEMO;
-        else if (e == ESP_OK && config_parse(json, &cfg))
-            state.mode = CONNECTING;
+        else if (err == ESP_OK && config_parse(json, &cfg)) {
+            if (cfg.saved_wifi)
+                load_wifi_slots_from_nvs();
+            else
+                add_slot("usb", cfg.ssid, cfg.password);
+            if (g_slot_count) state.mode = CONNECTING;
+        }
+        memset(json, 0, sizeof(json));
+        view_crc = view_load(store, &cfg);
     }
     bool demo = state.mode == DEMO;
     display_init(cfg.brightness);
-    ESP_ERROR_CHECK(xTaskCreate(usb_task, "setup", 6144, NULL, 3, NULL) == pdPASS ? ESP_OK
-                                                                                  : ESP_ERR_NO_MEM);
-    if (!demo && state.mode == CONNECTING)
-        ESP_ERROR_CHECK(xTaskCreate(network_task, "feed", 10240, NULL, 3, NULL) == pdPASS
+    if (g_slot_count)
+        ESP_ERROR_CHECK(xTaskCreate(network_task, "feed", 12288, NULL, 3, NULL) == pdPASS
                             ? ESP_OK
                             : ESP_ERR_NO_MEM);
+    int frames = 0;
+    int64_t last = millis();
     for (;;) {
         int64_t start = millis();
         xSemaphoreTake(lock, portMAX_DELAY);
         frame = state;
         xSemaphoreGive(lock);
         if (demo) make_demo(&frame.sky, start, cfg.range_km);
-        prepare_frame(&frame, start);
+        prepare_frame(&frame, start, cfg.alert_km);
+        int req = command();
+        if (req == 1) {
+            char line[240];
+            const aircraft_t *a = frame.focus >= 0 ? &frame.sky.planes[frame.focus] : NULL;
+            int size =
+                snprintf(line, sizeof line,
+                         "\nFLT 1 up=%lld mode=%d local=%lld source=%lld count=%d "
+                         "focus=%s route=%s trail=%d fps=%d gets=%d http=%d heap=%lu\n",
+                         start / 1000, frame.mode, (long long)time(NULL), (long long)frame.sky.epoch,
+                         frame.sky.count, a ? a->callsign : "-", a ? a->route : "-", a ? a->trail_n : 0,
+                         fps, fetches, diagnostic, (unsigned long)esp_get_free_heap_size());
+            if (size > 0 && size < sizeof line) stream(line, size);
+        }
+        copying = req == 2;
+        if (copying) stream("\nFRAME 153600\n", 14);
         display_frame(&frame, &cfg, start);
+        if (copying) stream("\nFRAME END\n", 11);
+        frames++;
+        if (start - last >= 2500) {
+            fps = (int)(frames * 1000 / (start - last));
+            last = start;
+            frames = 0;
+        }
         int64_t spare = 50 - (millis() - start);
         vTaskDelay(spare >= 10 ? pdMS_TO_TICKS(spare) : 1);
     }

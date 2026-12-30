@@ -2,11 +2,38 @@
 
 把 ChipYoke c3mini 变成一台 320 × 240 的桌面航班显示器。薄荷绿的光束每 5 秒扫过一圈，金色小飞机标出下一架可能从头顶经过的航班。
 
-**v1.0.0-rc1** · ESP32-C3 · ST7789 · [下载候选固件](https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc1) · [刷写步骤](FLASH.md)
+**v1.0.0-rc2** · ESP32-C3 · ST7789 · [下载候选固件](https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc2) · [刷写步骤](FLASH.md)
 
 ![相同的 C 绘图代码生成的演示动画，北向上，右侧为经过倒计时和高度](docs/radar.gif)
 
-图中是虚构的演示航班。动图由固件绘图代码在电脑上逐帧输出，未拍摄实体屏幕。这一版通过了 ESP-IDF 编译和主机测试，仍待实机验证。
+上图由固件绘图代码在电脑上逐帧生成。使用旧金山湾区底图，飞机、航班号和起降机场均为模拟数据。
+
+## 刷好后，给雷达换一张地图
+
+**[下载含固件和离线地图工具的 ZIP](https://github.com/caoqianism/yoke-flight-radar/releases/download/v1.0.0-rc2/yoke-flight-radar-v1.0.0-rc2-esp32c3.zip)**，完整解压后在电脑上打开 `tools/map.html`。地图工具和航班数据可以分开使用。如果准备接入实况，请先按下文配置网络，再设置地图。重设网络会移除已保存的地图。
+
+![离线制图工具，选择观测中心、雷达样式与范围](docs/settings.png)
+
+1. **选位置**。输入 WGS84 十进制度数，南纬或西经使用负数。也可点击「使用当前位置」并允许浏览器定位。网页在本机处理坐标，定位服务由浏览器和操作系统提供。
+2. **选视图**。默认经典方屏，也能切换圆形。量程可选 25、45、90、120 km，指中心到最外刻度的距离。方屏的四个角还能显示更远的目标。可单独开关底图、主干道、尾迹和过顶提醒，提醒范围可选 3、5、8 km。
+3. **看预览**。修改位置或量程会重新制图。内置图层包含海岸、河流、湖泊、一级行政线、部分主干道和主要城镇。想看当地的区县边界，可叠加自己的 WGS84 GeoJSON 文件。没有匹配要素时显示网格。
+4. **写入设备**。退出串口监视器，连接 Yoke 原生 USB，在支持 [Web Serial](https://developer.chrome.com/docs/capabilities/serial) 的桌面浏览器中点「写入 Yoke」，选择 Espressif 设备。收到确认后设备会重启，工具重新连接并核对校验值。以后换城市无需刷固件。
+
+如果浏览器不能访问串口，或 Yoke 插在另一台电脑上，选择「导出地图包」，把文件带到连接 Yoke 的电脑上，再运行以下命令。请将 PORT 与文件名换成实际值。
+
+```sh
+python -m pip install pyserial
+python tools/upload.py PORT yoke-45km.ymap
+```
+
+地图包包含中心坐标，请勿公开上传。设备保存一张地图。地图上传使用分块确认、CRC32 和写后回读，最大 5,600 字节。如果出现 `ERR storage`，请先备份设备，尝试减少本地图层，勿直接擦除原厂分区。取消勾选「底图」后写入网格也会移除上次的底图。
+
+### 离线地图的来源
+
+[项目附带的 Natural Earth 数据](https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson) 为 1:10m 比例尺、v5.1.2 版，按[来源的公共领域说明](https://www.naturalearthdata.com/about/terms-of-use/)使用。数据经过简化，县界、道路和小城镇可能缺失。自选 GeoJSON 支持 FeatureCollection、Feature、点、线、多边形及其组合。地名取自点或属性 `center`、`centroid` 和 `name`。请使用自己有权使用的数据，并核对坐标系。工具不会将导入的文件发送至网络。
+
+`tools/atlas.js` 已预生成。需要复现时，在项目根目录执行 `python tools/build_atlas.py`。生成脚本从 Natural Earth 仓库下载六个固定版本的文件并校验 SHA-256。普通使用无需运行此步骤。
+
 
 ## 看懂屏幕
 
@@ -14,10 +41,10 @@
 | --- | --- |
 | ![T- 倒计时](docs/screen.png) | ![近距离脉冲](docs/overhead.png) |
 
-- **左侧**以观测点为圆心，上北下南。四个等距圆环随量程变化。箭头表示地面航迹方向，空心方块表示航迹方向未知。橙色表示高度低于 3,000 m，金色表示当前选中。
+- **左侧**以观测点为圆心，上北下南。四层等距刻度随量程变化。箭头表示地面航迹方向，空心方块表示航迹方向未知。橙色表示高度低于 3,000 m，金色表示当前选中。
 - **右侧**显示呼号、航线、机型、水平距离、气压高度和地速。没有航线或机型信息时显示占位符。距离单位为 km，高度为 m，速度为 km/h。
-- **T-** 以当前地速和航迹做直线估算，显示距最近点的时间。只提示预计 5 分钟内进入中心 5 km 范围且速度超过 100 km/h 的航班。飞机转弯后结果会变化。
-- **OVERHEAD** 表示水平距离已在 5 km 内，优先跟踪最近一架。其余时间每 5 秒轮换目标。仅供桌面观赏，不用于导航、避碰或飞行决策。
+- **T-** 以当前地速和航迹做直线估算，显示距最近点的时间。只提示预计 5 分钟内到达设定提醒范围内的最近点且速度超过 100 km/h 的航班。飞机转弯后结果会变化。
+- **OVERHEAD** 表示水平距离已进入提醒范围（默认 5 km），优先跟踪最近一架。其余时间每 5 秒轮换目标。仅供桌面观赏，不用于导航、避碰或飞行决策。
 
 ## 三种使用方式
 
@@ -27,7 +54,7 @@
 
 ### 2. 接入自己的航班数据
 
-Yoke 通过 Wi-Fi 请求局域网 JSON。真实航班需要另备可访问的接收机或数据服务，设备自身不解码 1090 MHz 无线电信号。
+Yoke 通过 Wi-Fi 请求 HTTP 或 HTTPS JSON。真实航班需要另备可访问的接收机或数据服务，设备自身不解码 1090 MHz 无线电信号。
 
 在 ESP-IDF 终端或装有 pyserial 的 Python 环境中运行以下命令，替换 PORT 为 Yoke 原生 USB 串口。请先退出串口监视器。
 
@@ -36,18 +63,20 @@ python -m serial.tools.list_ports
 python tools/setup.py PORT
 ```
 
-按提示输入 2.4 GHz Wi-Fi 名称、WPA2 密码、HTTP 地址、观测点经纬度（先纬度）、半径 10–150 km、UTC 偏移分钟和亮度 5–100%。北京时间填 480。设备确认后自动重启。
+按提示输入 2.4 GHz Wi-Fi 名称、WPA2 密码、HTTP 或 HTTPS 地址、观测点经纬度（先纬度）、半径 10–150 km、UTC 偏移分钟和亮度 5–100%。北京时间填 480。设备确认后自动重启。
 
 **数据格式**
 
 | 来源 | 预期数据 |
 | --- | --- |
 | [readsb](https://github.com/wiedehopf/readsb/blob/dev/README-json.md) 或 [dump1090](https://github.com/flightaware/dump1090/blob/master/README-json.md) | 地址示例 `http://receiver/data/aircraft.json`。顶层 `now` 为 Unix 秒，`aircraft` 数组每项需要 `hex, lat, lon, seen_pos`。可选 `flight, t, alt_baro, gs, track, from, to`。英尺和节自动换算。 |
-| 早期 Yoke 中转格式 | 顶层 `ts` 为 Unix 秒，`ac` 每行依次为 ID、呼号、航线、机型、向东公里、向南公里、航迹角、米、公里每小时。沿用中转服务的原点，设备经纬度对此格式无效。 |
+| 早期 Yoke 中转格式 | 顶层 `ts` 为 Unix 秒，`ac` 每行依次为 ID、呼号、航线、机型、向东公里、向南公里、航迹角、米、公里每小时。默认以初次设置的中心作为固定原点。如果观测中心与中转站不同，配置时追加 `--relay`，输入中转站原点经纬度。 |
 
-每隔约 4 秒读取一次，单次响应上限 48 KiB。只支持未压缩的 HTTP 200 JSON。设备只保留范围内最近 24 架的短尾迹。大站点可在接收机端先做区域筛选。旧格式须让中转端先剔除过期目标与地面车辆。
+HTTP 约每 4 秒读取，HTTPS 约每 8 秒读取，另加传输时间。HTTPS 会先通过网络校时，再校验证书和快照时间。单次响应上限 48 KiB。只支持未压缩的 HTTP 200 JSON，不跟随重定向。设备只保留范围内最近 24 架的短尾迹。大站点可在接收机端先做区域筛选。旧格式须让中转端先剔除过期目标与地面车辆。
 
-**隐私** · 配置仅通过 USB 写入。密码不会出现在命令参数、源文件或屏幕上。此构建的 NVS 未加密，请保管好设备和备份。仅连接可信局域网 HTTP 服务，勿使用含口令或令牌的网址。清除本程序配置并返回演示可运行 `python tools/setup.py PORT --reset`，此操作不等同于安全擦除整片 Flash。
+兼容原厂 Wi-Fi 配置的 Yoke 可用 `python tools/setup.py PORT --saved-wifi` 在设备端复用原有网络槽位。没有兼容配置时用普通设置命令。该选项可与 `--relay` 同时使用。请只对本人的设备启用。
+
+**隐私** · 配置仅通过 USB 写入。密码不会出现在命令参数、源文件或屏幕上。此构建的 NVS 未加密，请保管好设备和备份。HTTP 仅连接可信局域网服务，勿使用含口令或令牌的网址。清除本程序配置并返回演示可运行 `python tools/setup.py PORT --reset`，此操作不等同于安全擦除整片 Flash。
 
 ### 3. 在局域网模拟一次接收
 
@@ -63,10 +92,10 @@ python tools/simulator.py --bind LAN_IP
 
 | 标记 | 含义及处理 |
 | --- | --- |
-| WIFI / SYNC | 检查 Wi-Fi，等待两份时间戳递增的快照。 |
-| LIVE / CLEAR SKY | 已接收递增快照。空域内没有有效目标时显示 CLEAR SKY。时钟依赖数据源，无法独立鉴别延迟回放。 |
-| STALE | 时间戳约 20 秒没有推进。旧飞机停止显示，不会切换到模拟数据。 |
-| FEED ERR / TOO BIG | 检查 HTTP 地址、JSON 格式、响应体大小。失败后重试间隔逐渐延长至 32 秒。 |
+| WIFI / SYNC | 检查 Wi-Fi。HTTP 等待两份时间戳递增的快照，HTTPS 需要网络校时。 |
+| LIVE / CLEAR SKY | 已收到有效快照。空域内没有有效目标时显示 CLEAR SKY。HTTP 下时钟依赖数据源，无法独立鉴别延迟回放。 |
+| STALE | readsb / dump1090 时间戳约 20 秒未推进，旧式中转格式为 75 秒。旧飞机停止显示，不会切换到模拟数据。 |
+| FEED ERR / TOO BIG | 检查 HTTP 或 HTTPS 地址、JSON 格式、响应体大小。连续失败后重试等待时间延长至 20 秒。 |
 | NVS ERR | 检查分区和配置。固件不会自动清空 NVS。 |
 
 ## 开发
@@ -76,9 +105,13 @@ python tools/simulator.py --bind LAN_IP
 ```sh
 idf.py build
 sh tests/run.sh
-sh tools/preview.sh
+sh tools/preview.sh /path/to/map.ymap
 ```
 
-主机测试需要 C 编译器与 Python 3，会复用 IDF 自带的 cJSON。生成动图另需 FFmpeg。绘图采用两个 320 × 24 的 RGB565 缓冲区交替 DMA 传输，共 30 KiB。仪表数字由 `tools/digits.py` 从折线生成 4 位抗锯齿字形。
+主机测试需要 C 编译器、zlib 开发头文件与 Python 3，会复用 IDF 自带的 cJSON。生成动图另需 FFmpeg。绘图采用两个 320 × 24 的 RGB565 缓冲区交替 DMA 传输，共 30 KiB。仪表数字由 `tools/digits.py` 从折线生成 4 位抗锯齿字形。
 
-仓库只包含航班显示固件、配套工具和模拟数据。候选版未包含地区底图、天气、云中转服务或网页配置后台。
+仓库只包含航班显示固件、配套工具和模拟数据。正式使用需自备数据源。未包含私人站点、商业数据接口、天气或云中转服务。
+
+## RC2 实机验证范围
+
+在一台 ChipYoke c3mini 上保留现有分区表，只更新应用区。测试了无底图网格、自动底图、90 km 圆形地图和 45 km 方形地图，重启后核对视图校验值。方形视图连续三批实况的时间戳和选中呼号均与数据源匹配。测试通过电脑端 Python 上传工具使用原生 USB，浏览器直写流程另用模拟串口验证。未覆盖所有硬件批次、浏览器和长期运行情形。

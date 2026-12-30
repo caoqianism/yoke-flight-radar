@@ -8,11 +8,16 @@
 #define MAX_FEED (48 * 1024)
 #define NO_ALT (-9999)
 #define EXPIRE_MS 20000
+#define MAP_BYTES (224 * 224 / 4)
 
 typedef struct {
     char ssid[33], password[64], url[161];
     double lat, lon;
     int range_km, utc_minutes, brightness;
+    int alert_km;
+    bool circle, hide_trail, saved_wifi, relay_origin;
+    double origin_lat, origin_lon;
+    const uint8_t *map;
 } config_t;
 
 typedef struct {
@@ -25,6 +30,7 @@ typedef struct {
 
 typedef struct {
     aircraft_t planes[MAX_AIRCRAFT];
+    bool relative;
     int count;
     double epoch;
     int64_t received_ms;
@@ -52,6 +58,6 @@ bool config_parse(const char *json, config_t *cfg);
 bool parse_feed(const char *json, const config_t *cfg, snapshot_t *out);
 void remember_trails(snapshot_t *next, const snapshot_t *prev);
 void make_demo(snapshot_t *sky, int64_t ms, int range);
-void prepare_frame(frame_t *f, int64_t now);
+void prepare_frame(frame_t *f, int64_t now, int alert_km);
 void display_frame(const frame_t *frame, const config_t *cfg, int64_t ms);
 void display_init(int brightness);

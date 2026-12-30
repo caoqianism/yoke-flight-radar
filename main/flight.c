@@ -40,15 +40,27 @@ bool config_parse(const char *json, config_t *cfg) {
     const char *ssid = str(root, "ssid"), *pw = str(root, "password"), *url = str(root, "url");
     double lat = num(root, "lat"), lon = num(root, "lon"), range = num(root, "range");
     double tz = num(root, "utc_minutes"), bright = num(root, "brightness");
-    bool ok = strlen(ssid) > 0 && strlen(ssid) < sizeof(cfg->ssid) && strlen(pw) >= 8 &&
-              strlen(pw) < sizeof(cfg->password) && strncmp(url, "http://", 7) == 0 &&
+    bool saved = cJSON_IsTrue(field(root, "saved_wifi"));
+    double olat = num(root, "origin_lat"), olon = num(root, "origin_lon");
+    bool origin = field(root, "origin_lat") || field(root, "origin_lon");
+    bool ok = (!origin || (fabs(olat) <= 90 && fabs(olon) <= 180)) &&
+              (saved || (strlen(ssid) > 0 && strlen(ssid) < sizeof(cfg->ssid) && strlen(pw) >= 8 &&
+                         strlen(pw) < sizeof(cfg->password))) &&
+              (strncmp(url, "http://", 7) == 0 || strncmp(url, "https://", 8) == 0) &&
               strlen(url) > 7 && strlen(url) < sizeof(cfg->url) && !strpbrk(url, "@?# \r\n\t") &&
               fabs(lat) <= 90 && fabs(lon) <= 180 && range >= 10 && range <= 150 && tz >= -720 &&
               tz <= 840 && bright >= 5 && bright <= 100;
     if (ok) {
         memset(cfg, 0, sizeof(*cfg));
-        strcpy(cfg->ssid, ssid);
-        strcpy(cfg->password, pw);
+        cfg->saved_wifi = saved;
+        cfg->relay_origin = origin;
+        cfg->origin_lat = origin ? olat : lat;
+        cfg->origin_lon = origin ? olon : lon;
+        cfg->alert_km = 5;
+        if (!saved) {
+            strcpy(cfg->ssid, ssid);
+            strcpy(cfg->password, pw);
+        }
         strcpy(cfg->url, url);
         cfg->lat = lat;
         cfg->lon = lon;
@@ -81,13 +93,32 @@ static void insert_nearest(snapshot_t *out, aircraft_t p) {
     if (n < MAX_AIRCRAFT) out->count++;
 }
 
-// Legacy Yoke relay coordinates are already relative to the relay center.
+static bool inside(const config_t *cfg, double x, double y) {
+    if (cfg->circle) return hypot(x, y) <= cfg->range_km;
+    return fabs(x) <= cfg->range_km && fabs(y) <= cfg->range_km;
+}
+
+// Spherical azimuthal equidistant projection, in km east and south.
+static void project(const config_t *cfg, double lat, double lon, double *east, double *south) {
+    double a = cfg->lat * RAD, b = lat * RAD, dl = (lon - cfg->lon) * RAD;
+    double x = cos(b) * sin(dl), y = cos(a) * sin(b) - sin(a) * cos(b) * cos(dl);
+    double z = sin(a) * sin(b) + cos(a) * cos(b) * cos(dl), d = hypot(x, y);
+    double factor = d > 0 ? 6371 * atan2(d, z) / d : 0;
+    *east = factor * x;
+    *south = -factor * y;
+}
+
+// Native relay offsets have a fixed station origin.
 static void add_relative(snapshot_t *out, const config_t *cfg, const cJSON *a) {
     if (cJSON_GetArraySize(a) < 9) return;
     double x = cJSON_GetNumberValue(cJSON_GetArrayItem(a, 4));
     double y = cJSON_GetNumberValue(cJSON_GetArrayItem(a, 5));
+    double ox, oy;
+    project(cfg, cfg->origin_lat, cfg->origin_lon, &ox, &oy);
+    x += ox;
+    y += oy;
+    if (!inside(cfg, x, y)) return;
     double km = hypot(x, y);
-    if (!(km <= cfg->range_km)) return;
     aircraft_t p = {.dx_km = x, .dy_km = y, .dist_km = km, .hdg = -1, .spd_kmh = -1, .alt_m = NO_ALT};
     const char *key = cJSON_GetStringValue(cJSON_GetArrayItem(a, 0));
     const char *cs = cJSON_GetStringValue(cJSON_GetArrayItem(a, 1));
@@ -98,9 +129,11 @@ static void add_relative(snapshot_t *out, const config_t *cfg, const cJSON *a) {
     code(p.callsign, sizeof(p.callsign), cs ? cs : "");
     if (!p.callsign[0]) snprintf(p.callsign, sizeof(p.callsign), "%.8s", p.key);
     code(p.type, sizeof(p.type), type ? type : "");
-    if (route && strlen(route) == 7 && route[3] == '-' &&
-        strspn(route, "ABCDEFGHIJKLMNOPQRSTUVWXYZ-") == 7)
+    if (route && strlen(route) == 7 && (route[3] == '-' || route[3] == '>') &&
+        strspn(route, "ABCDEFGHIJKLMNOPQRSTUVWXYZ->") == 7) {
         strcpy(p.route, route);
+        p.route[3] = '-';
+    }
     double hdg = cJSON_GetNumberValue(cJSON_GetArrayItem(a, 6));
     double alt = cJSON_GetNumberValue(cJSON_GetArrayItem(a, 7));
     double speed = cJSON_GetNumberValue(cJSON_GetArrayItem(a, 8));
@@ -118,19 +151,16 @@ static void add_plane(snapshot_t *out, const config_t *cfg, const cJSON *a) {
         strspn(key, "abcdefABCDEF0123456789") != 6 || !strcmp(str(a, "alt_baro"), "ground") ||
         !strcmp(str(a, "altitude"), "ground"))
         return;
-    double x = cos(lat * RAD) * sin((lon - cfg->lon) * RAD);
-    double y = cos(cfg->lat * RAD) * sin(lat * RAD) -
-               sin(cfg->lat * RAD) * cos(lat * RAD) * cos((lon - cfg->lon) * RAD);
-    double z = sin(cfg->lat * RAD) * sin(lat * RAD) +
-               cos(cfg->lat * RAD) * cos(lat * RAD) * cos((lon - cfg->lon) * RAD);
-    double d = hypot(x, y), km = 6371 * atan2(d, z);
-    if (km > cfg->range_km) return;
-    aircraft_t p = {
-        .dist_km = km, .age_ms = (int)(age * 1000), .alt_m = NO_ALT, .hdg = -1, .spd_kmh = -1};
-    if (d > 0) {
-        p.dx_km = km * x / d;
-        p.dy_km = -km * y / d;
-    }
+    double x, y;
+    project(cfg, lat, lon, &x, &y);
+    if (!inside(cfg, x, y)) return;
+    aircraft_t p = {.dx_km = x,
+                    .dy_km = y,
+                    .dist_km = hypot(x, y),
+                    .age_ms = (int)(age * 1000),
+                    .alt_m = NO_ALT,
+                    .hdg = -1,
+                    .spd_kmh = -1};
     code(p.key, sizeof(p.key), key);
     code(p.callsign, sizeof(p.callsign), str(a, "flight"));
     if (!p.callsign[0]) snprintf(p.callsign, sizeof(p.callsign), "%.8s", p.key);
@@ -177,6 +207,7 @@ bool parse_feed(const char *json, const config_t *cfg, snapshot_t *out) {
         if (list) {
             if (aircraft || *p != '[') return false;
             aircraft = true;
+            out->relative = relative;
             p = space(p + 1);
             if (*p != ']')
                 for (;;) {
@@ -210,7 +241,7 @@ bool parse_feed(const char *json, const config_t *cfg, snapshot_t *out) {
 }
 
 void remember_trails(snapshot_t *next, const snapshot_t *prev) {
-    if (next->epoch - prev->epoch > 20 || next->epoch <= prev->epoch ||
+    if (next->epoch - prev->epoch > (next->relative ? 70 : 20) || next->epoch <= prev->epoch ||
         next->simulation != prev->simulation)
         return;
     for (int i = 0; i < next->count; i++) {
@@ -219,7 +250,7 @@ void remember_trails(snapshot_t *next, const snapshot_t *prev) {
             const aircraft_t *b = &prev->planes[j];
             if (strcmp(a->key, b->key)) continue;
             float delta = hypotf(a->dx_km - b->dx_km, a->dy_km - b->dy_km);
-            if (delta > 12) break;
+            if (delta > (next->relative ? 19 : 12)) break;
             int push = delta > .01f;
             int start = (push && b->trail_n == TRAIL_LEN);
             int n = b->trail_n - start;
@@ -278,30 +309,32 @@ void make_demo(snapshot_t *sky, int64_t ms, int range) {
     }
 }
 
-void prepare_frame(frame_t *f, int64_t now) {
+void prepare_frame(frame_t *f, int64_t now, int alert_km) {
+    int expire = f->sky.relative ? 75000 : EXPIRE_MS;
     snapshot_t *s = &f->sky;
     int64_t elapsed = now - s->received_ms;
-    if (f->mode == LIVE && elapsed >= EXPIRE_MS) f->mode = STALE;
+    if (f->mode == LIVE && elapsed >= expire) f->mode = STALE;
     if (f->mode != DEMO && f->mode != LIVE) s->count = 0;
     int n = 0, focus = -1;
-    float near = 5, best = 301;
+    float near = alert_km, best = 301;
     f->overhead = false;
     f->eta_seconds = -1;
     for (int i = 0; i < s->count; i++) {
         aircraft_t *a = &s->planes[i];
-        if (a->age_ms + elapsed >= EXPIRE_MS) continue;
+        if (a->age_ms + elapsed >= expire) continue;
         if (n != i) s->planes[n] = *a;
-        if (a->dist_km <= near) {
+        if (alert_km && a->dist_km <= near) {
             near = a->dist_km;
             focus = n;
             f->overhead = true;
             f->eta_seconds = -1;
-        } else if (!f->overhead && a->hdg >= 0 && a->spd_kmh > 100 && a->age_ms + elapsed < 10000) {
+        } else if (alert_km && !f->overhead && a->hdg >= 0 && a->spd_kmh > 100 &&
+                   a->age_ms + elapsed < (s->relative ? 35000 : 10000)) {
             float u = sinf(a->hdg * RAD), v = -cosf(a->hdg * RAD);
             float ahead = -(a->dx_km * u + a->dy_km * v);
             float cross = fabsf(a->dx_km * v - a->dy_km * u);
             float sec = ahead * 3600 / a->spd_kmh - (a->age_ms + elapsed) / 1000.f;
-            if (cross <= 5 && sec > 0 && sec < best) {
+            if (cross <= alert_km && sec > 0 && sec < best) {
                 best = sec;
                 focus = n;
                 f->eta_seconds = (int)ceilf(sec);

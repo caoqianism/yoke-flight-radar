@@ -40,12 +40,12 @@ int main(void) {
     assert(fabs(s.planes[1].dx_km - 16.68) < .02 && !strcmp(s.planes[1].callsign, "T123"));
     assert(s.planes[1].spd_kmh == 370 && s.planes[1].alt_m == 3048);
     f = (frame_t){.mode = LIVE, .sky = s};
-    prepare_frame(&f, 0);
+    prepare_frame(&f, 0, 5);
     assert(f.overhead && f.focus == 0);
     f.sky.planes[0].age_ms = 19999;
-    prepare_frame(&f, 10);
+    prepare_frame(&f, 10, 5);
     assert(!f.overhead && f.eta_seconds == 163 && f.sky.count == 1);
-    prepare_frame(&f, 20000);
+    prepare_frame(&f, 20000, 5);
     assert(f.focus == -1 && f.mode == STALE && !f.sky.count);
     for (int i = 0; i < 32; i++) {
         prev = s;
@@ -71,7 +71,7 @@ int main(void) {
     assert(!strcmp(s.planes[23].key, "000018"));
     make_demo(&s, 110000, 45);
     f = (frame_t){.mode = DEMO, .sky = s};
-    prepare_frame(&f, 110000);
+    prepare_frame(&f, 110000, 5);
     assert(f.overhead && f.sky.simulation && f.sky.count == 9);
     char buf[MAX_FEED + 1];
     size_t len = fread(buf, 1, MAX_FEED, stdin);
