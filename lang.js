@@ -1,5 +1,5 @@
 const phrases = {
-  "平滑地名（方屏，RC3）": "Smooth labels (square, RC3)",
+  "平滑地名（方屏，RC3+）": "Smooth labels (square, RC3+)",
   "薄荷绿箭头朝内，橙色箭头朝外，预告未来两分钟的进出。旧版 RC2 请关闭平滑地名。": "Mint arrows point in, orange arrows point out. Markers forecast the next two minutes. Turn off smooth labels on RC2.",
   "Yoke 航班雷达 · 设备配置": "Yoke Flight Radar · Device setup",
   "航班雷达配置台": "Flight radar setup",
@@ -8,7 +8,7 @@ const phrases = {
   "上海示例": "Shanghai sample",
   "尚未读取设备": "Device not checked",
   "读取状态": "Read status",
-  "预览使用模拟航班。连接 Yoke 后可读取实际运行状态。": "The preview uses simulated flights. Connect your Yoke to check its actual status.",
+  "模拟航班每 30 秒切换。连接 Yoke 后可读取实机状态。": "Simulated flights rotate every 30 seconds. Connect your Yoke to read its status.",
   "刷机": "Install",
   "地图": "Map",
   "安装雷达固件": "Install radar firmware",
@@ -21,7 +21,7 @@ const phrases = {
   "已保存备份，确认覆盖原固件": "I saved the backup and agree to overwrite the firmware",
   "退出": "Cancel",
   "开始刷机": "Install firmware",
-  "已安装 RC3，直接配置 Wi-Fi →": "Already on RC3? Set up Wi-Fi →",
+  "已安装 RC3 UI2，直接配置 Wi-Fi →": "Already on RC3 UI2? Set up Wi-Fi →",
   "无法连接或需要恢复设备？": "Connection or recovery help",
   "换一根支持数据的线，确认串口未被占用。若设备有 BOOT 和 RESET，按住 BOOT，点按 RESET 再松开 BOOT，重新连接。若已手动进下载模式，刷完请重新插拔。": "Try a USB data cable and close other serial tools. If your board has BOOT and RESET buttons, hold BOOT, tap RESET, release BOOT and connect again. After manual download mode, unplug and reconnect the board once flashing finishes.",
   "硬件引脚与恢复指南 ↗": "Pinout and recovery guide ↗",
@@ -102,8 +102,8 @@ function setLanguage(en) {
   document.getElementById('pwd').placeholder=en?'WPA2 · 8–63 bytes':'WPA2 · 8–63 字节';
   for(const [sel,zh,english] of [['#steps','配置步骤','Setup steps'],['canvas','Yoke 雷达屏幕模拟预览','Yoke radar preview'],['#radius','过顶范围','Alert distance']])
     document.querySelector(sel).setAttribute('aria-label',en?english:zh);
-  document.getElementById('recovery').href=en?'https://github.com/caoqianism/yoke-flight-radar/blob/main/README.en.md#recovery':'https://github.com/caoqianism/yoke-flight-radar/blob/v1.0.0-rc3/FLASH.md';
-  document.querySelector('a[href*="#2-"],a[href*="#feed"]').href=en?'https://github.com/caoqianism/yoke-flight-radar/blob/main/README.en.md#feed':'https://github.com/caoqianism/yoke-flight-radar#2-接入自己的航班数据';
+  document.getElementById('recovery').href=en?'https://github.com/caoqianism/yoke-flight-radar/blob/v1.0.0-rc3-ui2/README.en.md#recovery':'https://github.com/caoqianism/yoke-flight-radar/blob/v1.0.0-rc3-ui2/FLASH.md';
+  document.querySelector('a[href*="#2-"],a[href*="#feed"]').href=en?'https://github.com/caoqianism/yoke-flight-radar/blob/v1.0.0-rc3-ui2/README.en.md#feed':'https://github.com/caoqianism/yoke-flight-radar#2-接入自己的航班数据';
 }
 const choice=new URLSearchParams(location.search).get('lang');
 setLanguage(choice==='en'||(choice!=='zh'&&!navigator.language.toLowerCase().startsWith('zh')));

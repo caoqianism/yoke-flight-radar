@@ -1,4 +1,4 @@
-import {prepare,firmware,flash} from './install.js?v=7f34dbcd83ee';
+import {prepare,firmware,flash} from './install.js?v=e3abdb9c9d16';
 const t=mapText;
 const supported=!!navigator.serial && window.isSecureContext;
 const choose=()=>navigator.serial.requestPort({filters:[{usbVendorId:0x303a,usbProductId:0x1001}]});
@@ -206,7 +206,7 @@ function confirmation(backup,hash,port){
 $('backup').onclick=()=>run(async()=>{
   if(!$('model').checked)return;
   const port=await choose();
-  say('正在下载并校验 RC3 固件…','Downloading and verifying RC3 images…');
+  say('正在下载并校验 RC3 UI2 固件…','Downloading and verifying RC3 UI2 images…');
   const [files,{createLoader}]=await Promise.all([firmware(),import('./rom.js')]);
   const loader=createLoader(port);
   let writing=false;
@@ -227,7 +227,7 @@ $('backup').onclick=()=>run(async()=>{
   }
   say('固件读回一致，正在检查启动…','Firmware verified. Checking startup…');
   if(!await reboot(port))return say('固件已核对。请重新插拔，再读取状态。','Firmware verified. Reconnect USB and check status.',true);
-  page(1);say('RC3 已启动。','RC3 started.');
+  page(1);say('RC3 UI2 已启动。','RC3 UI2 started.');
 });
 window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue=true}});
 window.addEventListener('pagehide',()=>{$('pwd').value=''});
