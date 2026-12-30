@@ -1,0 +1,57 @@
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+
+#define MAX_AIRCRAFT 24
+#define TRAIL_LEN 12
+#define MAX_FEED (48 * 1024)
+#define NO_ALT (-9999)
+#define EXPIRE_MS 20000
+
+typedef struct {
+    char ssid[33], password[64], url[161];
+    double lat, lon;
+    int range_km, utc_minutes, brightness;
+} config_t;
+
+typedef struct {
+    char key[13], callsign[9], type[5], route[8];
+    float dx_km, dy_km, dist_km; // east and south
+    int hdg, alt_m, spd_kmh, age_ms;
+    float trail_x[TRAIL_LEN], trail_y[TRAIL_LEN];
+    int trail_n;
+} aircraft_t;
+
+typedef struct {
+    aircraft_t planes[MAX_AIRCRAFT];
+    int count;
+    double epoch;
+    int64_t received_ms;
+    bool simulation;
+} snapshot_t;
+
+typedef enum {
+    DEMO,
+    CONNECTING,
+    WAITING,
+    LIVE,
+    STALE,
+    BAD_FEED,
+    TOO_LARGE,
+    STORAGE_ERROR
+} mode_t_radar;
+typedef struct {
+    snapshot_t sky;
+    mode_t_radar mode;
+    int focus, eta_seconds;
+    bool overhead;
+} frame_t;
+
+bool config_parse(const char *json, config_t *cfg);
+bool parse_feed(const char *json, const config_t *cfg, snapshot_t *out);
+void remember_trails(snapshot_t *next, const snapshot_t *prev);
+void make_demo(snapshot_t *sky, int64_t ms, int range);
+void prepare_frame(frame_t *f, int64_t now);
+void display_frame(const frame_t *frame, const config_t *cfg, int64_t ms);
+void display_init(int brightness);
