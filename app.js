@@ -64,10 +64,21 @@ async function identify(ask) {
   device(view);
   return view;
 }
+// Opening native USB can reset a C3. Reuse this session while Wi-Fi and
+// time sync settle. Reopening between polls would keep sampling early boot.
+async function settledView(ask){
+  const deadline=Date.now()+25000;
+  let view=await identify(ask);
+  while(/mode=[12]$/.test(view)&&Date.now()<deadline){
+    await pause(1250);
+    view=await identify(ask);
+  }
+  return view;
+}
 async function reboot(port){
   await pause(2600);
   for(let i=0;i<3;i++){
-    try{return await session(port,identify)}catch{await pause(1100)}
+    try{return await session(port,settledView)}catch{await pause(1100)}
   }
   device('');
   return '';
@@ -104,7 +115,7 @@ $('language').onclick=()=>{
 $('probe').onclick=()=>run(async()=>{
   const port=await choose();
   device('');say('正在读取设备…','Checking device…');
-  await session(port,identify);
+  await session(port,settledView);
   say('已读取，串口已释放。','Status read. USB port released.');
 });
 function network(){
@@ -146,7 +157,8 @@ $('save').onclick=()=>{
     if(!view)return say('设备已确认保存，尚未读回。重新连接后读取状态。','Save confirmed. Reconnect to check status.',true);
     if(/mode=[07]$/.test(view))return say('请检查 Wi-Fi 槽位和存储状态，或手动输入网络。','Check the saved Wi-Fi slots and storage, or enter credentials manually.',true);
     page(2);
-    say('设置已保存。请写入地图，稍后读取状态确认实况。','Settings saved. Write the map, then check status for live data.');
+    if(view.endsWith('mode=3'))say('设置已保存，实况在线。请写入地图。','Settings saved. Live feed online. Write your map.');
+    else say('设置已保存。实况尚未就绪，请查看设备状态。','Settings saved. Live data is not ready yet. Check device status.');
   });
 };
 $('write').onclick=()=>{
