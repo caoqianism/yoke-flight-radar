@@ -16,3 +16,5 @@ sh tests/build.sh tests/partial.c main/view.c -O2 -lz -o build-host/partial
 if [ -n "${1:-}" ]; then build-host/partial "$1"; fi
 sh tests/build.sh tests/edges.c -o build-host/edges
 build-host/edges
+sh tests/build.sh tests/panel.c main/view.c -O2 -lz -o build-host/panel
+build-host/panel

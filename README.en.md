@@ -53,6 +53,10 @@ python -m esptool --chip esp32c3 --port PORT write_flash 0x0 yoke-private-BACKUP
 
 For offline setup, extract the [RC3 ZIP](https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc3). Use `python tools/setup.py PORT` for network settings, then `tools/map.html` or `python tools/upload.py PORT file.ymap` for the map. The standalone map UI is in Chinese.
 
+## Panel typography in the local UI1 build
+
+The sidebar uses a 4-bit subset of [Barlow Semi Condensed](https://github.com/google/fonts/tree/main/ofl/barlowsemicondensed) under the [SIL OFL 1.1](licenses/Barlow-OFL.txt). Seconds next to LIVE show the feed age. Normal builds use the included glyphs. See `tools/panel_font.py` to regenerate them.
+
 ## Verification
 
 RC3 was written to the application partition of one ChipYoke c3mini and checked byte for byte. A 45 km square map, saved Wi-Fi and live updates remained active. Both crossing directions were observed. A 20-second serial sample estimated 49.8 frames per second in the main loop. Performance varies by load. RC3 web installation was exercised with a simulated serial device.

@@ -348,25 +348,6 @@ static const char *deg_to_dir(int deg) {
 #define RULE RGB(37, 60, 82)
 #define TEXT(x, y, s, c) draw_str(x, y, s, c, 1)
 
-#include "digits.h"
-
-static void number(int x, int y, const char *s, uint16_t color) {
-    if (y + 16 <= g_strip_y0 || y >= g_strip_y1) return;
-    uint16_t c = (color >> 8) | (color << 8);
-    for (; *s; s++, x += 12) {
-        int id = *s == ':' ? 10 : *s == '-' ? 11 : *s == '.' ? 12 : *s - '0';
-        if (id < 0 || id > 12) continue;
-        for (int j = 0; j < 16; j++)
-            for (int i = 0; i < 10; i++) {
-                int val = digits[id][j * 5 + i / 2];
-                int a = ((i & 1) ? (val & 15) : (val >> 4)) * 17;
-                if (a)
-                    put_px(x + i, y + j,
-                           blend_be(RGB(11, 22, 36), c >> 8, (c >> 3) & 252, (c << 3) & 248, a));
-            }
-    }
-}
-
 // Render above the sweep and range grid but behind flight symbols and readouts.
 static void draw_place_names(const uint8_t *p, const snapshot_t *s, float scale) {
     if (!p) return;
@@ -533,72 +514,129 @@ static void scope(const frame_t *f, const config_t *cfg, int64_t ms, int u, int 
     }
 }
 
+#include "panel_font.h"
+
+#define PANEL_BG RGB(10, 21, 35)
+#define PAPER RGB(228, 242, 250)
+#define MUTED RGB(149, 177, 198)
+enum { LEFT = 248, RIGHT = 313, ETA_Y = 98 };
+
+static const panel_glyph_t *glyph(const panel_face_t *face, unsigned char ch) {
+    int index = ch >= 32 && ch < 128 ? ch - 32 : 0;
+    if (!face->glyphs[index].width) index = '-' - 32;
+    return &face->glyphs[index];
+}
+
+static int line_width(const panel_face_t *face, const char *str, int gap) {
+    int width = 0;
+    for (; *str; ++str) width += glyph(face, *str)->width + (width ? gap : 0);
+    return width;
+}
+
+// y is the top of the capitals. Each glyph includes one extra row on either side.
+static void typeset(const panel_face_t *face, int x, int y, const char *str, int gap, uint16_t ink) {
+    --y;
+    if (y >= g_strip_y1 || y + face->height <= g_strip_y0) return;
+    uint16_t c = (ink >> 8) | (ink << 8);
+    int first = g_strip_y0 > y ? g_strip_y0 - y : 0;
+    int end = y + face->height > g_strip_y1 ? g_strip_y1 - y : face->height;
+    for (; *str; ++str) {
+        const panel_glyph_t *g = glyph(face, *str);
+        const uint8_t *pixels = face->alpha + g->start;
+        for (int j = first; j < end; ++j) {
+            for (int i = 0; i < g->width; ++i) {
+                int k = j * g->width + i;
+                int v = pixels[k / 2];
+                int a = k & 1 ? v & 15 : v >> 4;
+                if (a) put_px(x + i, y + j, blend_be(PANEL_BG, c >> 8, (c >> 3) & 252,
+                                                 (c << 3) & 248, a * 17));
+            }
+        }
+        x += g->width + gap;
+    }
+}
+
+static void caption_right(int y, const char *s, uint16_t ink) {
+    typeset(&caption, RIGHT - line_width(&caption, s, 1), y, s, 1, ink);
+}
+
+static void metric(int y, const char *label, const char *unit, const char *value) {
+    typeset(&caption, LEFT, y, label, 2, MUTED);
+    caption_right(y + 20, unit, MUTED);
+    typeset(&reading, LEFT, y + 14, value, 2, PAPER);
+}
+
 static void panel(const frame_t *f, const config_t *cfg, int64_t ms) {
     const snapshot_t *s = &f->sky;
-    static const char *names[] = {"DEMO",  "WIFI",     "SYNC",    "LIVE",
+    static const char *names[] = {"DEMO", "WI-FI", "SYNC", "LIVE",
                                   "STALE", "FEED ERR", "TOO BIG", "NVS ERR"};
     const char *mode = (f->mode == LIVE && s->simulation) ? "TEST" : names[f->mode];
     uint16_t lamp = f->mode == LIVE && !s->simulation ? MINT : AMBER;
     char b[32];
-    fill_rect(241, 0, 79, 240, RGB(11, 22, 36));
+    fill_rect(241, 0, 79, 240, PANEL_BG);
     fill_rect(240, 0, 1, 240, RULE);
-    fill_rect(249, 10, 5, 7, lamp);
-    TEXT(261, 10, mode, lamp);
-    if (f->mode == LIVE) {
-        time_t stamp = (time_t)s->epoch + (ms - s->received_ms) / 1000 + cfg->utc_minutes * 60;
-        struct tm t;
-        gmtime_r(&stamp, &t);
-        snprintf(b, sizeof(b), "%02d:%02d", t.tm_hour, t.tm_min);
-    } else if (f->mode == DEMO) {
-        snprintf(b, sizeof(b), "%02d:%02d", (int)(ms / 60000 % 100), (int)(ms / 1000 % 60));
-    } else
-        strcpy(b, "--:--");
-    number(250, 25, b, ICE);
-    if (f->mode == DEMO)
-        strcpy(b, "RUN  MM:SS");
-    else if (f->mode == LIVE)
-        snprintf(b, sizeof(b), "RX  %02d SEC", (int)((ms - s->received_ms) / 1000));
-    else
-        strcpy(b, "NO SIGNAL");
-    TEXT(249, 47, b, DIM);
-    fill_rect(249, 61, 62, 1, RULE);
+    if (g_strip_y0 < 48) {
+        typeset(&caption, LEFT, 9, "*", 1, lamp);
+        typeset(&caption, LEFT + 9, 9, mode, 2, lamp);
+        if (f->mode == LIVE) {
+            int age = (ms - s->received_ms) / 1000;
+            snprintf(b, sizeof(b), "%ds", age < 0 ? 0 : age);
+            caption_right(9, b, MUTED);
+            time_t stamp = (time_t)s->epoch + age + cfg->utc_minutes * 60;
+            struct tm t;
+            gmtime_r(&stamp, &t);
+            snprintf(b, sizeof(b), "%02d:%02d", t.tm_hour, t.tm_min);
+        } else if (f->mode == DEMO) {
+            snprintf(b, sizeof(b), "%02d:%02d", (int)(ms / 60000 % 100), (int)(ms / 1000 % 60));
+        } else
+            strcpy(b, "--:--");
+        typeset(&reading, LEFT, 26, b, 3, PAPER);
+        return;
+    }
+    fill_rect(LEFT, 50, RIGHT - LEFT, 1, RULE);
     if (f->focus < 0) {
-        TEXT(249, 80, f->mode == LIVE ? (f->edge_mask ? "INBOUND" : "CLEAR SKY") : "WAITING", ICE);
-        if (f->mode == LIVE) return;
-        TEXT(249, 104, "CHECK", DIM);
-        TEXT(249, 117, f->mode == CONNECTING ? "WI-FI" : "RECEIVER", DIM);
-        TEXT(249, 220, "YOKE / C3", MINT);
+        if (f->mode == LIVE) {
+            typeset(&caption, LEFT, 65, f->edge_mask ? "INBOUND" : "CLEAR SKY", 1, PAPER);
+        } else {
+            typeset(&caption, LEFT, 65, "WAITING", 1, PAPER);
+            typeset(&caption, LEFT, 85, "CHECK", 1, MUTED);
+            typeset(&caption, LEFT, 99, f->mode == CONNECTING ? "WI-FI" : "RECEIVER", 1, MUTED);
+        }
         return;
     }
     const aircraft_t *a = &s->planes[f->focus];
-    if (f->overhead)
-        strcpy(b, "OVERHEAD");
-    else if (f->eta_seconds > 0)
-        snprintf(b, sizeof(b), "T- %02d:%02d", f->eta_seconds / 60, f->eta_seconds % 60);
-    else
-        snprintf(b, sizeof(b), "FLT %02d/%02d", f->focus + 1, s->count);
-    TEXT(249, 71, b, f->overhead || f->eta_seconds > 0 ? AMBER : DIM);
-    TEXT(249, 85, a->callsign, AMBER);
-    TEXT(249, 99, a->route[0] ? a->route : "--- ---", MINT);
-    TEXT(249, 112, a->type[0] ? a->type : "TYPE N/A", DIM);
-    fill_rect(249, 126, 62, 1, RULE);
+    typeset(&identity, LEFT, 61, a->callsign, 1, AMBER);
+    if (a->route[0]) {
+        char origin[4] = {0};
+        memcpy(origin, a->route, 3);
+        typeset(&caption, LEFT, 81, origin, 2, PAPER);
+        typeset(&caption, RIGHT - line_width(&caption, a->route + 4, 2), 81, a->route + 4, 2, PAPER);
+        typeset(&caption, 275, 81, ">", 1, MUTED);
+    } else {
+        typeset(&caption, LEFT, 81, "NO ROUTE", 1, MUTED);
+    }
+    if (f->overhead) {
+        typeset(&caption, LEFT, ETA_Y, "OVERHEAD", 2, AMBER);
+    } else {
+        if (f->eta_seconds > 0)
+            snprintf(b, sizeof(b), "T-%d:%02d", f->eta_seconds / 60, f->eta_seconds % 60);
+        else
+            snprintf(b, sizeof(b), "%02d/%02d", f->focus + 1, s->count);
+        typeset(&caption, LEFT, ETA_Y, a->type[0] ? a->type : "---", 1, MUTED);
+        caption_right(ETA_Y, b, f->eta_seconds > 0 ? AMBER : MUTED);
+    }
+    fill_rect(LEFT, 115, RIGHT - LEFT, 1, RULE);
+    if (g_strip_y1 <= 120) return;
     int brg = ((int)lroundf(atan2f(a->dx_km, -a->dy_km) * 57.29578f) + 360) % 360;
-    snprintf(b, sizeof(b), "DIST KM %s", deg_to_dir(brg));
-    TEXT(249, 136, b, DIM);
+    caption_right(126, deg_to_dir(brg), RGB(113, 206, 197));
     snprintf(b, sizeof(b), "%.1f", a->dist_km);
-    number(249, 148, b, AMBER);
-    TEXT(249, 174, "ALT M", DIM);
-    if (a->alt_m == NO_ALT)
-        strcpy(b, "---");
-    else
-        snprintf(b, sizeof(b), "%d", a->alt_m);
-    number(249, 186, b, ICE);
-    TEXT(249, 211, "GS KM/H", DIM);
-    if (a->spd_kmh < 0)
-        strcpy(b, "---");
-    else
-        snprintf(b, sizeof(b), "%d", a->spd_kmh);
-    TEXT(249, 224, b, MINT);
+    metric(126, "DIST", "km", b);
+    if (a->alt_m == NO_ALT) strcpy(b, "---");
+    else snprintf(b, sizeof(b), "%d", a->alt_m);
+    metric(164, "ALT", "m", b);
+    if (a->spd_kmh < 0) strcpy(b, "---");
+    else snprintf(b, sizeof(b), "%d", a->spd_kmh);
+    metric(202, "SPEED", "km/h", b);
 }
 
 // A transfer spans one horizontal strip. Cover the entire previous and current
@@ -667,8 +705,8 @@ void display_frame(const frame_t *f, const config_t *cfg, int64_t ms) {
         if (initialized) extend(&p, previous[k].lo, previous[k].hi);
         previous[k] = cur;
         if (full) p = (span_t){0, LCD_W};
-        bool clock = y < 72 && second != prev_second;
-        bool eta = y <= 78 && y + STRIP_H > 71 && f->eta_seconds != prev_eta;
+        bool clock = y < 48 && second != prev_second;
+        bool eta = y <= ETA_Y + 8 && y + STRIP_H > ETA_Y - 1 && f->eta_seconds != prev_eta;
         if (clock || eta) extend(&p, 240, LCD_W);
         if (p.hi <= p.lo) continue;
         g_strip_y0 = y;

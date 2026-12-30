@@ -125,7 +125,7 @@ sh tests/run.sh
 sh tools/preview.sh /path/to/map.ymap
 ```
 
-主机测试需要 C 编译器、zlib 开发头文件与 Python 3，会复用 IDF 自带的 cJSON。生成动图另需 FFmpeg。绘图采用两个 320 × 24 的 RGB565 缓冲区交替 DMA 传输，共 30 KiB。仪表数字由 `tools/digits.py` 从折线生成 4 位抗锯齿字形。
+主机测试需要 C 编译器、zlib 开发头文件与 Python 3，会复用 IDF 自带的 cJSON。生成动图另需 FFmpeg。绘图采用两个 320 × 24 的 RGB565 缓冲区交替 DMA 传输，共 30 KiB。本地 UI1 试验版的右栏使用 [Barlow Semi Condensed](https://github.com/google/fonts/tree/main/ofl/barlowsemicondensed) 字形，随源码附带 [SIL OFL 1.1 许可](licenses/Barlow-OFL.txt)。实时状态旁的秒数表示数据距上次更新的时间。重新生成字形时，按 `tools/panel_font.py` 文件头的说明操作，普通编译无需安装字体。
 
 仓库只包含航班显示固件、配套工具和模拟数据。正式使用需自备数据源。未包含私人站点、商业数据接口、天气或云中转服务。
 
