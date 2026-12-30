@@ -47,4 +47,6 @@ For offline setup, extract the [RC2 ZIP](https://github.com/caoqianism/yoke-flig
 
 ## Verification
 
-RC2 was tested on one c3mini using an application-only update, live data and Python USB map uploads. The web flow was tested in Chromium with simulated serial and flash hardware. A full web installation on physical hardware has yet to be verified. See [web build notes](web/README.md).
+On one ChipYoke c3mini, Chrome for Testing on Linux completed a full RC2 installation via native USB. The 4 MiB browser backup matched an independent flash dump. The browser verified the three written images, saved network settings using existing factory Wi-Fi slots, then wrote and verified a custom 45 km square map. Live snapshots were checked against the feed. Manual entry of new credentials was tested with simulated serial only. Other board revisions and long-term reliability remain unverified.
+
+Opening a serial port can restart this device. The setup page keeps the same port open for up to 25 seconds while checking network status. See [web build notes](web/README.md).
