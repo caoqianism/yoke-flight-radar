@@ -1,8 +1,5 @@
 #pragma once
 // Display-only poses. The original observations drive alerts, history and counts.
-#ifndef CALLSIGN_LIMIT
-#define CALLSIGN_LIMIT 1
-#endif
 typedef struct {
     char key[13];
     int x8, y8, tag_x, tag_y, width, side;
@@ -67,48 +64,49 @@ static bool overlaps(int x, int y, int w, int u, int v, int a, int b) {
     return x < u+a && x+w > u && y < v+b && y+12 > v;
 }
 
-static bool free_slot(const config_t *cfg, int x, int y, int w, int n) {
-    if (x < 12 || x+w > 228 || y < 22 || y+12 > 228) return false;
+// Towns are background. Keep the selected callsign visible even in a cluster.
+static int tag_cost(const config_t *cfg, int x, int y, int w, int n) {
+    int cost = overlaps(x,y,w,114,114,13,13) ? 1 : 0;
     if (cfg->circle) {
         int dx = abs(x+w/2-120) + (w+1)/2, dy = abs(y+6-120) + 6;
-        if (dx*dx + dy*dy > 105*105) return false;
+        if (dx*dx + dy*dy > 105*105) cost += 2*n+2;
     }
-    if (overlaps(x,y,w,114,114,13,13)) return false;
     for (int i = 0; i < n; i++) {
         const pose_t *q = &poses[i];
-        if (overlaps(x,y,w,q->x8/8-9,q->y8/8-9,19,19)) return false;
-        if (q->width && overlaps(x,y,w,q->tag_x-3,q->tag_y-3,q->width+6,18)) return false;
+        if (overlaps(x,y,w,q->x8/8-9,q->y8/8-9,19,19)) cost += 2;
     }
-    const uint8_t *p = cfg->labels;
-    if (p) {
-        int count = *p++;
-        while (count--) {
-            if (overlaps(x,y,w,p[0]+7,p[1]+7,p[2]+2,p[3]+2)) return false;
-            p += 4 + p[2]*p[3];
-        }
-    }
-    return true;
+    return cost;
 }
 
-static bool place_tag(const config_t *cfg, const frame_t *f, int i, bool focus) {
-    const char *cs = f->sky.planes[i].callsign;
-    if (!cs[0]) return false;
-    pose_t *p = &poses[i];
+// Prefer the previous side when scores tie, so the tag stays steady in motion.
+static void place_tag(const config_t *cfg, const frame_t *f) {
+    if (f->focus < 0 || f->focus >= f->sky.count) return;
+    const char *cs = f->sky.planes[f->focus].callsign;
+    if (!cs[0]) return;
+    pose_t *p = &poses[f->focus];
     int x = (p->x8+4)/8, y = (p->y8+4)/8;
     int w = line_width(&caption, cs, 1)+4;
-    const int xx[] = {x+11,x-w-11,x-w/2,x-w/2,x+11,x-w-11,x+11,x-w-11,x-w+4,x-4,x-w+4,x-4};
-    const int yy[] = {y-6,y-6,y-23,y+11,y-21,y-21,y+9,y+9,y-23,y-23,y+11,y+11};
-    int slots = focus ? 12 : 8;
-    for (int j = -1; j < slots; ++j) {
+    int best = -1;
+    for (int j = -1; j < 64; ++j) {
         int k = j < 0 ? p->side : j;
-        if (k < 0 || !free_slot(cfg,xx[k],yy[k],w,f->sky.count)) continue;
+        if (k < 0) continue;
+        int side = k % 4, shift = (k/4 + 1)/2;
+        if ((k/4) & 1) shift = -shift;
+        int tx = side < 2 ? (side == 0 ? x+11 : x-w-11) : x-w/2+shift*3;
+        int ty = side < 2 ? y-6+shift : (side == 2 ? y-23 : y+11);
+        // At the top and bottom corners slide the horizontal label inwards.
+        // With at most eight characters at least one horizontal side always fits.
+        if (side < 2) ty = ty < 22 ? 22 : ty > 216 ? 216 : ty;
+        if (tx < 12 || tx+w > 228 || ty < 22 || ty > 216) continue;
+        int cost = tag_cost(cfg,tx,ty,w,f->sky.count);
+        if (best >= 0 && cost >= best) continue;
+        best = cost;
         p->side = k;
         p->width = w;
-        p->tag_x = xx[k];
-        p->tag_y = yy[k];
-        return true;
+        p->tag_x = tx;
+        p->tag_y = ty;
+        if (!cost) return;
     }
-    return false;
 }
 
 static bool update_poses(const frame_t *f, const config_t *cfg, int64_t ms, bool full) {
@@ -125,24 +123,19 @@ static bool update_poses(const frame_t *f, const config_t *cfg, int64_t ms, bool
         poses[i] = (pose_t){0};
         predict(&poses[i],old,a,ms,f,cfg);
     }
-    int tags = 0;
-    if (CALLSIGN_LIMIT && f->focus >= 0 && place_tag(cfg,f,f->focus,true)) tags++;
-    for (int i = 0; i < n && tags < CALLSIGN_LIMIT; ++i)
-        if (i != f->focus && place_tag(cfg,f,i,false)) tags++;
+    place_tag(cfg,f);
     pose_count = n;
     last_plot = ms;
     return true;
 }
 
 static void draw_tags(const frame_t *f) {
-    for (int i = 0; i < f->sky.count; ++i) {
-        const pose_t *p = &poses[i];
-        int x = p->tag_x, y = p->tag_y;
-        if (!p->width || y >= g_strip_y1 || y+12 <= g_strip_y0) continue;
-        for (int j = 0; j < 12; ++j)
-            for (int k = 0; k < p->width; ++k)
-                put_px_alpha(x+k,y+j,5,11,24,175);
-        typeset(&caption,x+2,y+2,f->sky.planes[i].callsign,1,
-                i == f->focus ? AMBER : RGB(158,196,211));
-    }
+    if (f->focus < 0 || f->focus >= f->sky.count) return;
+    const pose_t *p = &poses[f->focus];
+    int x = p->tag_x, y = p->tag_y;
+    if (!p->width || y >= g_strip_y1 || y+12 <= g_strip_y0) return;
+    for (int j = 0; j < 12; ++j)
+        for (int k = 0; k < p->width; ++k)
+            put_px_alpha(x+k,y+j,5,11,24,224);
+    typeset(&caption,x+2,y+2,f->sky.planes[f->focus].callsign,1,AMBER);
 }

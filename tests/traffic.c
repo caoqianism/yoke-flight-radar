@@ -39,5 +39,40 @@ int main(void) {
     f.focus = 1;
     display_frame(&f,&cfg,68020);
     assert(!poses[0].width && poses[1].width);
+    // Pujiang underneath the label must not cause a handoff to another flight.
+    static const uint8_t town[5+50*18] = {1,40,63,50,18};
+    cfg.labels = town;
+    strcpy(f.sky.planes[1].callsign,"CGZ7248");
+    poses[0] = (pose_t){.x8=63*8,.y8=46*8};
+    poses[1] = (pose_t){.x8=33*8,.y8=66*8};
+    place_tag(&cfg,&f);
+    assert(!poses[0].width && poses[1].width && poses[1].tag_y == 60);
+    assert(overlaps(poses[1].tag_x,60,poses[1].width,47,70,52,20));
+    // Block all four sides. A label is still mandatory.
+    f.sky.count=5;
+    poses[1]=(pose_t){.x8=120*8,.y8=120*8};
+    poses[0]=(pose_t){.x8=100*8,.y8=120*8};
+    poses[2]=(pose_t){.x8=140*8,.y8=120*8};
+    poses[3]=(pose_t){.x8=120*8,.y8=100*8};
+    poses[4]=(pose_t){.x8=120*8,.y8=140*8};
+    place_tag(&cfg,&f);
+    assert(poses[1].width && !poses[0].width);
+    f.sky.count=2;
+    strcpy(f.sky.planes[1].callsign,"WWWWWWWW");
+    for (int c=0; c<=1; c++) {
+        cfg.circle=c;
+        for (int x=15; x<=224; x++) for (int y=15; y<=224; y++) {
+            poses[1]=(pose_t){.x8=x*8,.y8=y*8,.side=-1};
+            place_tag(&cfg,&f);
+            pose_t *p=&poses[1];
+            assert(p->width && p->tag_x>=12 && p->tag_x+p->width<=228);
+            assert(p->tag_y>=22 && p->tag_y+12<=228);
+            assert(!overlaps(p->tag_x,p->tag_y,p->width,x-9,y-9,19,19));
+        }
+    }
+    f.focus=0;
+    update_poses(&f,&cfg,68060,true);
+    assert(poses[0].width && !poses[1].width);
+    puts("PASS: mandatory focus-only tag over towns, clusters and 88200 map positions");
     printf("PASS: 3400 moving frames, max step %d/8 px, bounded correction, stale freeze, invalid heading, raw observations intact\n",maxstep);
 }
