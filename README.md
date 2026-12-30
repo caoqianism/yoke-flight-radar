@@ -1,5 +1,7 @@
 # Yoke Flight Radar · 桌面航班雷达
 
+**[中文在线配置](https://caoqianism.github.io/yoke-flight-radar/?lang=zh) · [English setup](https://caoqianism.github.io/yoke-flight-radar/?lang=en) · [English guide](README.en.md)**
+
 把 ChipYoke c3mini 变成一台 320 × 240 的桌面航班显示器。薄荷绿的光束每 5 秒扫过一圈，金色小飞机标出下一架可能从头顶经过的航班。
 
 **v1.0.0-rc2** · ESP32-C3 · ST7789 · [下载候选固件](https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc2) · [刷写步骤](FLASH.md)
@@ -8,7 +10,17 @@
 
 上图由固件绘图代码在电脑上逐帧生成。使用旧金山湾区底图，飞机、航班号和起降机场均为模拟数据。
 
-## 刷好后，给雷达换一张地图
+## 浏览器安装与配置
+
+在连接 Yoke 的电脑上，用桌面 Chrome 或 Edge 打开[双语配置台](https://caoqianism.github.io/yoke-flight-radar/)。默认跟随浏览器语言，右上角可随时切换。关闭串口监视器，连接原生 USB 数据线，选择 Espressif USB 串口。无需安装 Python。
+
+1. **[刷机](https://caoqianism.github.io/yoke-flight-radar/?lang=zh)**。仅适用于 ChipYoke c3mini、ESP32-C3、4 MB 闪存及下方指南中的屏幕接线。网页检查芯片、保护状态和容量，备份整机。确认下载的文件为 4,194,304 字节后再安装。安装会替换引导程序、分区表和应用，可能影响原有数据。请先阅读[恢复指南](FLASH.md)。刷完自动回读三份镜像并检查启动。已装 RC2 请跳过此步。
+2. **[Wi-Fi 与实况](https://caoqianism.github.io/yoke-flight-radar/?lang=zh#wifi)**。填写 2.4 GHz Wi-Fi、可用的航班数据地址和观测中心。重设网络会清除设备旧地图。若想保留配置或使用演示模式，直接进入地图。
+3. **[地图](https://caoqianism.github.io/yoke-flight-radar/?lang=zh#map)**。定位或输入经纬度，选择样式与量程，预览后写入。重启后会核对地图，点击「读取状态」检查实况。手机及不支持 Web Serial 的浏览器仍可预览和导出地图。
+
+网页从本站下载固件和开源依赖，使用 [Espressif esptool-js](https://github.com/espressif/esptool-js) 与 [Web Serial](https://developer.chrome.com/docs/capabilities/serial)。密码、接口地址和地图通过 USB 发给设备。设备配置未加密，备份可能包含密码，请勿上传。示例位置为上海，航班为模拟数据。**真实航班需自备接收机或兼容数据服务**。
+
+## 离线工具
 
 **[下载含固件和离线地图工具的 ZIP](https://github.com/caoqianism/yoke-flight-radar/releases/download/v1.0.0-rc2/yoke-flight-radar-v1.0.0-rc2-esp32c3.zip)**，完整解压后在电脑上打开 `tools/map.html`。地图工具和航班数据可以分开使用。如果准备接入实况，请先按下文配置网络，再设置地图。重设网络会移除已保存的地图。
 
@@ -99,6 +111,8 @@ python tools/simulator.py --bind LAN_IP
 | NVS ERR | 检查分区和配置。固件不会自动清空 NVS。 |
 
 ## 开发
+
+网页源文件、构建和测试方法见 [web](web/README.md)。
 
 使用 [ESP-IDF v5.5.6 的 ESP32-C3 环境](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32c3/get-started/index.html)。编译不需要私有服务、Wi-Fi 密码或外部地图。
 

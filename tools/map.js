@@ -1,4 +1,5 @@
 'use strict';
+const mapText=(zh,en)=>document.documentElement.lang==='en'?en:zh;
 const $ = id => document.getElementById(id);
 const ranges = [25,45,90,120], colors = ['#0a1125','#2c5d75','#6764a3','#98afcc'];
 const c = document.querySelector('canvas').getContext('2d');
@@ -122,15 +123,15 @@ function update(){
     b.setAttribute('aria-pressed',id==='shape'?i===Number(circle):km===ranges[i]);
     b.onclick=()=>{if(id==='shape')circle=!!i;else km=ranges[i];update()};
   });
-  $('cap').textContent='模拟航班  /  '+(circle?'圆形雷达':'经典方屏')+'  /  '+km+' km';
+  $('cap').textContent=mapText('模拟航班','DEMO')+'  /  '+(circle?mapText('圆形雷达','Circle'):mapText('经典方屏','Square'))+'  /  '+km+' km';
   $('message').className='';
-  if(!ready){$('message').textContent='正在读取离线地图…';return}
+  if(!ready){$('message').textContent=mapText('正在读取离线地图…','Loading the offline atlas…');return}
   if(!valid('lat')||!valid('lon')){
-    $('message').textContent='输入有效纬度与经度，或使用当前位置。';return;
+    $('message').textContent=mapText('请输入经纬度或定位。','Enter valid coordinates or use your location.');return;
   }
-  $('message').textContent='正在生成地图包…';
+  $('message').textContent=mapText('正在生成地图包…','Building the map…');
   setTimeout(()=>{if(rev===revision)generate(rev).catch(err=>{
-    if(rev===revision)$('message').textContent='无法生成，请检查浏览器和地图内容。'+err.message;
+    if(rev===revision)$('message').textContent=mapText('无法生成，请检查浏览器和地图内容。','Check your browser and map data.');
   })},120);
 }
 async function generate(rev){
@@ -140,8 +141,8 @@ async function generate(rev){
   const data=raw?await transform(raw,new CompressionStream('deflate')):new Uint8Array();
   if(rev!==revision)return;
   if(data.length>5580){
-    if($('roads').checked){$('roads').checked=false;update();$('status').textContent='地图过密，已关闭主干道图层。';return}
-    $('message').textContent='图层太密，请减少导入文件或关闭底图。';return
+    if($('roads').checked){$('roads').checked=false;update();$('status').textContent=mapText('地图过密，已关闭主干道图层。','Map too dense. Roads disabled.');return}
+    $('message').textContent=mapText('图层太密，请减少导入文件或关闭底图。','Map too dense. Remove layers or disable the map.');return
   }
   viewMap=!!raw;
   const bytes=new Uint8Array(20+data.length),v=new DataView(bytes.buffer);
@@ -153,8 +154,10 @@ async function generate(rev){
   v.setUint32(bytes.length-4,crc32(bytes.subarray(0,-4)),true);
   packet=bytes;buttons();
   $('message').className=want&&!raw?'miss':'';
-  $('message').textContent=(raw?'已生成 '+km+' km 底图。':want?'此处缺少匹配图层，已改用网格。可导入本地 GeoJSON。':'已关闭地图，使用网格。')+
-       ' 写入量 '+bytes.length+' B。'+(!atlas?' 未加载 atlas.js。':'');
+  $('message').textContent=mapText((raw?'已生成 '+km+' km 底图。':want?'此处缺少匹配图层，已改用网格。可导入本地 GeoJSON。':'已关闭地图，使用网格。')+
+       ' 写入量 '+bytes.length+' B。'+(!atlas?' 未加载 atlas.js。':''),
+       (raw?km+' km map ready.':want?'No matching features. Using grid.':'Grid only.')+
+       ' '+bytes.length+' B.'+(!atlas?' Atlas unavailable.':''));
 }
 $('geo').onchange=async()=>{
   const current=++geoRevision;
@@ -168,15 +171,16 @@ $('geo').onchange=async()=>{
       else throw Error('格式不支持');
     }
     if(current!==geoRevision)return;
-    local=features;$('loaded').textContent='已读取 '+local.length+' 个要素';update();
-  }catch(e){$('loaded').textContent='文件无效，未替换原图层。'}
+    local=features;$('loaded').textContent=mapText('已读取 '+local.length+' 个要素',local.length+' features loaded');update();
+  }catch(e){$('loaded').textContent=mapText('文件无效，未替换原图层。','Invalid file. Previous layers kept.')}
 };
 $('clear').onclick=()=>{geoRevision++;local=[];$('geo').value='';$('loaded').textContent='';update()};
 $('locate').onclick=()=>{
-  if(!navigator.geolocation){$('status').textContent='无法使用定位，请输入坐标。';return}
+  if(!navigator.geolocation){$('status').textContent=mapText('无法使用定位，请输入坐标。','Location unavailable. Enter coordinates.');return}
   navigator.geolocation.getCurrentPosition(({coords})=>{
-    $('lat').value=coords.latitude.toFixed(6);$('lon').value=coords.longitude.toFixed(6);update();
-  },()=>{$('status').textContent='定位未成功。可直接输入经纬度。'},{timeout:12000});
+    if(busy)return;
+    $('lat').value=coords.latitude.toFixed(6);$('lon').value=coords.longitude.toFixed(6);$('lat').dispatchEvent(new Event('input'));
+  },()=>{$('status').textContent=mapText('定位未成功。可直接输入经纬度。','Location unavailable. Enter coordinates.')},{timeout:12000});
 };
 for(const id of ['lat','lon','trail','map','alert','radius','roads'])$(id).oninput=update;
 $('download').onclick=()=>{
@@ -187,12 +191,17 @@ $('download').onclick=()=>{
 async function init(){
   update();
   try{
+    const src=document.currentScript?.dataset.atlas;
+    if(src)await new Promise(resolve=>{
+      const script=document.createElement('script');
+      script.src=src;script.onload=script.onerror=resolve;document.head.append(script);
+    });
     if(window.atlasData){
       const data=Uint8Array.from(atob(window.atlasData),x=>x.charCodeAt(0));
       window.atlasData=null;
       atlas=JSON.parse(new TextDecoder().decode(await transform(data,new DecompressionStream('gzip'))));
     }
-  }finally{ready=true;update()}
+  }catch{atlas=null}finally{ready=true;update()}
 }
 init();
 function rect(x,y,w,h,col){c.fillStyle=col;c.fillRect(x,y,w,h)}

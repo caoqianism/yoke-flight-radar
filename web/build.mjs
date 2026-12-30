@@ -1,0 +1,24 @@
+import {build} from 'esbuild';
+import {readFile, writeFile, copyFile, mkdir} from 'node:fs/promises';
+import {join, resolve} from 'node:path';
+import {images, digest} from './images.js';
+
+// Build only an explicit allowlist. Never publish a working directory or device backup.
+const src = process.argv[2];
+if (!src || resolve(src) === resolve('dist')) throw Error('npm run build -- /path/to/unpacked-rc2');
+const bins = await Promise.all(images.map(async ([name,,hash]) => {
+  const bytes = await readFile(join(src,name));
+  if(await digest(bytes)!==hash)throw Error('Wrong RC2 binary: '+name);
+  return [name,bytes];
+}));
+await mkdir('dist',{recursive:true});
+for (const [name, bytes] of bins) await writeFile('dist/'+name,bytes);
+for (const name of ['index.html','lang.js','style.css','app.js','install.js','images.js','../tools/atlas.js','../tools/map.js','../tools/connect.js'])
+  await copyFile(name, 'dist/'+name.split('/').pop());
+await build({entryPoints:['rom.js'],bundle:true,format:'esm',target:'es2022',minify:true,
+             legalComments:'eof',outfile:'dist/rom.js'});
+const notices=[];
+for(const file of ['@espressif/esptool-js/LICENSE','esp-flasher-stub/LICENSE-MIT','pako/LICENSE','atob-lite/LICENSE.md'])
+  notices.push(file+'\n'+await readFile('node_modules/'+file,'utf8'));
+await writeFile('dist/licenses.txt',notices.join('\n\n'));
+await writeFile('dist/.nojekyll','');

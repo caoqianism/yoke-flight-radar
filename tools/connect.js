@@ -8,11 +8,11 @@ async function session(port,fn){
   async function ask(line,expected){
     await writer.write(new TextEncoder().encode(line+'\n'));
     const deadline=Date.now()+6000;
-    for(;;){
+    while(Date.now()<deadline){
       while(pending.includes('\n')){
         const cut=pending.indexOf('\n');
         const msg=pending.slice(0,cut).trim(); pending=pending.slice(cut+1);
-        if(msg.startsWith('ERR '))throw Error(msg);
+        if(msg==='YOKE ERROR'||msg.startsWith('ERR '))throw Error(msg);
         if(msg===expected||msg.startsWith(expected+' '))return msg;
       }
       let timer;
@@ -24,6 +24,7 @@ async function session(port,fn){
         pending+=decode.decode(result.value,{stream:true});
       }finally{clearTimeout(timer)}
     }
+    throw Error('设备没有回应，请检查固件版本和串口占用。');
   }
   try{
     await port.setSignals({dataTerminalReady:false,requestToSend:false});
@@ -33,30 +34,35 @@ async function session(port,fn){
     await port.close().catch(()=>{});
   }
 }
+async function sendMap(port,bytes,progress){
+  const hex=n=>n.toString(16).padStart(2,'0');
+  const crc=crc32(bytes.subarray(0,-4)).toString(16).padStart(8,'0');
+  await session(port,async ask=>{
+    const view=await ask('VIEW?','VIEW');
+    if(view.split(' ')[1]===crc)return;
+    await ask('BEGIN '+bytes.length,'ACK 0');
+    for(let n=0;n<bytes.length;n+=192){
+      const part=bytes.slice(n,n+192);
+      await ask('HEX '+Array.from(part,hex).join(''),'ACK '+(n+part.length));
+      progress((n+part.length)/bytes.length);
+    }
+    await ask('COMMIT','SAVED '+crc);
+  });
+  return crc;
+}
 $('write').onclick=async()=>{
   const status=$('status');
   if(!navigator.serial){
     status.textContent='浏览器不支持 Web Serial。请用电脑 Chrome 或 Edge，或导出地图包后使用 upload.py。';return;
   }
-  const bytes=packet.slice(),hex=n=>n.toString(16).padStart(2,'0');
-  const crc=crc32(bytes.subarray(0,-4)).toString(16).padStart(8,'0');
+  const bytes=packet.slice();
   busy=true;buttons();
   const controls=[...document.querySelectorAll('section input,section select,section button')];
   controls.forEach(el=>el.disabled=true);
   try{
     const port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a}]});
     status.textContent='正在识别 Yoke…';
-    await session(port,async ask=>{
-      const view=await ask('VIEW?','VIEW');
-      if(view.split(' ')[1]===crc)return;
-      await ask('BEGIN '+bytes.length,'ACK 0');
-      for(let n=0;n<bytes.length;n+=192){
-        const part=bytes.slice(n,n+192);
-        await ask('HEX '+Array.from(part,hex).join(''),'ACK '+(n+part.length));
-        status.textContent='正在写入 '+Math.round((n+part.length)*100/bytes.length)+'%';
-      }
-      await ask('COMMIT','SAVED '+crc);
-    });
+    const crc=await sendMap(port,bytes,n=>status.textContent='正在写入 '+Math.round(n*100)+'%');
     status.textContent='已保存，正在等待重启并核对…';
     await pause(3000);
     for(let i=0;i<3;i++){

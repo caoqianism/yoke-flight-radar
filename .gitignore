@@ -12,3 +12,6 @@ __pycache__/
 .DS_Store
 *.ymap
 *.rgb565
+
+/web/node_modules/
+/web/dist/
