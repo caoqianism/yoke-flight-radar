@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Yoke 航班雷达 · 设备配置</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="bar">
+<svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="20" cy="20" r="17"/><circle cx="20" cy="20" r="10" opacity=".45"/><path d="M20 3v17l12-12M20 20H3"/><path fill="currentColor" stroke="none" d="M20 20V3A17 17 0 0 1 32 8Z" opacity=".45"/><circle cx="25" cy="27" r="2" fill="currentColor"/></svg>
+<strong>YOKE <span>/</span> FLIGHT RADAR</strong>
+<a href="https://github.com/caoqianism/yoke-flight-radar" target="_blank" rel="noopener">GitHub ↗</a>
+<button id="language" lang="en">English</button></div></header>
+<main>
+<div class="heading"><h1>航班雷达配置台</h1><small>CHIPYOKE C3MINI &nbsp; / &nbsp; RC2</small></div>
+<p id="unsupported" class="warn" hidden>当前浏览器可以预览和导出地图。刷机与配置请在连接 Yoke 的电脑上，用 Chrome 或 Edge 打开此页。</p>
+<div class="deck">
+<figure>
+<div class="strip"><span>屏幕预览</span><b>● &nbsp; DEMO</b></div>
+<canvas width="640" height="480" aria-label="Yoke 雷达屏幕模拟预览"></canvas>
+<figcaption><span id="cap"></span><span id="example">上海示例</span></figcaption>
+<div class="monitor"><span id="device" role="status">尚未读取设备</span><button id="probe">读取状态</button></div>
+<p>预览使用模拟航班。连接 Yoke 后可读取实际运行状态。</p>
+</figure>
+<div class="panel">
+<nav id="steps" aria-label="配置步骤">
+<button data-page="0"><b>01</b> 刷机</button>
+<button data-page="1"><b>02</b> Wi-Fi</button>
+<button data-page="2"><b>03</b> 地图</button>
+</nav>
+<section id="install">
+<h2>安装雷达固件</h2>
+<p>用 USB 数据线将 Yoke 直连这台电脑，关闭其他串口工具。点击连接后，选择 Espressif USB 串口。</p>
+<div class="spec"><span>ESP32-C3</span><span>4 MB Flash</span><span>320 × 240</span></div>
+<p class="warn">全新安装会覆盖引导程序、分区表和应用，可能影响原有数据。备份可能包含密码，请私下保管。</p>
+<label class="check"><input type="checkbox" id="model">我已核对设备为 ChipYoke c3mini</label>
+<button class="primary" id="backup">连接并下载整机备份</button>
+<div id="confirm" hidden>
+<p>请核对下载的备份为 4,194,304 字节。<a id="again" download>重新下载</a></p>
+<code id="hash"></code>
+<label class="check"><input type="checkbox" id="saved">已保存备份，确认覆盖原固件</label>
+<div class="row"><button id="cancel">退出</button><button id="flash" class="primary">开始刷机</button></div>
+</div>
+<button class="text" data-page="1">已安装 RC2，直接配置 Wi-Fi →</button>
+<details><summary>无法连接或需要恢复设备？</summary><p>换一根支持数据的线，确认串口未被占用。若设备有 BOOT 和 RESET，按住 BOOT，点按 RESET 再松开 BOOT，重新连接。若已手动进下载模式，刷完请重新插拔。</p><a id="recovery" href="https://github.com/caoqianism/yoke-flight-radar/blob/v1.0.0-rc2/FLASH.md" target="_blank" rel="noopener">硬件引脚与恢复指南 ↗</a></details>
+</section>
+<section id="network" hidden>
+<h2>接入实时航班</h2>
+<p>准备 2.4 GHz Wi-Fi 和你自己的航班数据地址。没有接收机？可以直接用演示模式体验地图。</p>
+<div id="credentials">
+<label>Wi-Fi 名称<input id="ssid" type="text" autocomplete="off" placeholder="SSID" required></label>
+<label>Wi-Fi 密码<input id="pwd" type="password" autocomplete="new-password" placeholder="WPA2 · 8–63 字节" required></label>
+</div>
+<label class="check"><input type="checkbox" id="legacy">使用本机原厂 Yoke 已保存的 Wi-Fi 槽位</label>
+<label>航班数据地址<input type="text" inputmode="url" autocomplete="off" id="feed" placeholder="http://receiver/data/aircraft.json" required></label>
+<p>支持 readsb、dump1090 或 Yoke 中转。仅使用可信地址，不含凭证或查询参数。<a href="https://github.com/caoqianism/yoke-flight-radar#2-接入自己的航班数据" target="_blank" rel="noopener">格式说明 ↗</a></p>
+<div id="netCenter"></div>
+<details><summary>时区、亮度与中转站原点</summary>
+<div class="row"><label>UTC 偏移 · 分钟<input id="timezone" type="number" value="480" min="-720" max="840" required></label>
+<label>亮度 · %<input id="light" type="number" value="65" min="5" max="100" required></label></div>
+<label class="check"><input id="relative" type="checkbox">为相对坐标数据指定中转站原点</label>
+<div id="origin" class="row" hidden><label>原点纬度<input id="olat" type="number" min="-90" max="90" step="any" required></label>
+<label>原点经度<input id="olon" type="number" min="-180" max="180" step="any" required></label></div>
+</details>
+<p class="warn">写入会替换网络设置并清除旧地图。重启后请在第 03 步重新写图。密码经 USB 发送，设备上的配置未加密。</p>
+<button class="primary" id="save">连接并写入网络设置</button>
+<button class="text" data-page="2">保留现有设置，直接配地图 →</button>
+</section>
+<section id="chart" hidden>
+<h2>选择观测空域</h2>
+<div id="mapCenter">
+<div id="center">
+<div class="row"><strong>观测中心 · WGS84</strong><button id="locate">使用当前位置</button></div>
+<div class="row"><label>纬度 °N<input id="lat" type="number" min="-90" max="90" step="any" value="31.2304" required></label>
+<label>经度 °E<input id="lon" type="number" min="-180" max="180" step="any" value="121.4737" required></label></div>
+<p id="centerNote">当前为上海示例。请定位或修改坐标，或<button id="useExample" class="text">使用示例位置</button></p>
+</div>
+</div>
+<nav id="shape"><button>经典方屏</button><button>圆形雷达</button></nav>
+<strong>中心到最外刻度</strong>
+<nav id="range"><button>25 km</button><button>45 km</button><button>90 km</button><button>120 km</button></nav>
+<aside><label><input type="checkbox" id="map" checked>底图</label><label><input type="checkbox" id="roads" checked>主干道</label><label><input type="checkbox" id="trail" checked>尾迹</label><label><input type="checkbox" id="alert" checked>过顶提醒</label>
+<select id="radius" aria-label="过顶范围"><option>3 km</option><option selected>5 km</option><option>8 km</option></select></aside>
+<details><summary>叠加本地 GeoJSON</summary>
+<p>可同时添加多个 WGS84 边界、水系或地名文件。</p>
+<input type="file" id="geo" accept=".json,.geojson" multiple><p id="loaded"></p><button id="clear">移除本地图层</button></details>
+<output id="message" aria-live="polite"></output>
+<div class="row"><button class="primary" id="write" disabled>连接并写入地图</button><button id="download" disabled>导出地图包</button></div>
+<p>换地图无需重刷或配网。地图包包含所选坐标，请妥善保管。</p>
+</section>
+<progress id="progress" max="1" hidden></progress>
+<p id="notice" role="status"></p><p id="status" role="status"></p>
+</div>
+</div>
+<footer>配置与制图在浏览器本地完成，定位由浏览器提供。仅供观赏。<span><a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a> · <a href="licenses.txt" target="_blank" rel="noopener">开源许可</a> · <a href="https://github.com/caoqianism/yoke-flight-radar/releases/tag/v1.0.0-rc2" target="_blank" rel="noopener">离线包 ↗</a></span></footer>
+</main>
+<script src="lang.js"></script><script src="map.js" data-atlas="atlas.js"></script><script src="connect.js"></script><script type="module" src="app.js"></script>
+</body></html>
