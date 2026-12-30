@@ -1,6 +1,6 @@
 # Yoke c3mini 刷写指南
 
-RC3 UI2 候选版适配 ESP32-C3、4 MB Flash 布局、ST7789 横屏 320 × 240、原生 USB Serial/JTAG。其他同名板型请先核对。下载 ZIP 后先解压，以下命令均在解压目录运行。
+RC3 UI3a 候选版适配 ESP32-C3、4 MB Flash 布局、ST7789 横屏 320 × 240、原生 USB Serial/JTAG。其他同名板型请先核对。下载 ZIP 后先解压，以下命令均在解压目录运行。
 
 | SCLK | MOSI | CS | DC | RST | BL |
 | --- | --- | --- | --- | --- | --- |

@@ -5,10 +5,10 @@ import {images, digest} from './images.js';
 
 // Build only an explicit allowlist. Never publish a working directory or device backup.
 const src = process.argv[2];
-if (!src || resolve(src) === resolve('dist')) throw Error('npm run build -- /path/to/unpacked-rc3-ui2');
+if (!src || resolve(src) === resolve('dist')) throw Error('npm run build -- /path/to/unpacked-rc3-ui3a');
 const bins = await Promise.all(images.map(async ([name,,hash]) => {
   const bytes = await readFile(join(src,name));
-  if(await digest(bytes)!==hash)throw Error('Wrong RC3 UI2 binary: '+name);
+  if(await digest(bytes)!==hash)throw Error('Wrong RC3 UI3a binary: '+name);
   return [name,bytes];
 }));
 await mkdir('dist',{recursive:true});

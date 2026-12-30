@@ -280,6 +280,7 @@ const samples=[
   [-28,22,.82,'PVG','FOC','A320',2760,590]
 ];
 let previewStart;
+function demoCallsign(index){return 'DEMO'+String(index+1).padStart(2,'0')}
 function paintPanel(ms,index,x,y){
  const [,,,origin,dest,type,alt,speed]=samples[index];
  const white='#e4f2fa',muted='#95b1c6',gold='#ffc247';
@@ -295,7 +296,7 @@ function paintPanel(ms,index,x,y){
  label('● DEMO',9,11,gold);
  label(two(Math.floor(ms/60000)%100)+':'+two(Math.floor(ms/1000)%60),26,19,white);
  for(const top of [50,115])rect(248,top,65,1,'#253c52');
- label('DEMO'+two(index+1),61,15,gold);
+ label(demoCallsign(index),61,15,gold);
  label(origin,81,11,white,false,23);label(dest,81,11,white,true,23);
  line(275,85,285,85,muted);line(282,82,285,85,muted);line(282,88,285,85,muted);
  label(type,98);label(two(index+1)+'/04',98,11,muted,true);
@@ -331,6 +332,12 @@ function paint(t){
  for(const [u,v] of wing.reverse())c.lineTo(-u,v);
  c.closePath();c.fill();c.restore();
  }
+ // Draw last, above place names. Keep all four sample callsigns inside the scope.
+ const px=120+dx*107/km,py=120+dy*107/km;
+ const tagX=Math.round(px<120?px+11:px-51),tagY=Math.round(py-6);
+ rect(tagX,tagY,40,12,'rgba(5,11,24,.88)');
+ c.font='600 9px monospace';c.fillStyle='#ffc247';c.textAlign='center';
+ c.fillText(demoCallsign(selected),tagX+20,tagY+9,37);
  c.restore();
  for(const [x,y,dir,col] of [[circle?228:235,160,Math.PI,'#5cf9c1'],[158,circle?228:235,Math.PI/2,'#ff9157']]){
    c.save();c.translate(x,y);c.rotate(dir);c.strokeStyle=col;c.lineWidth=1.5;
